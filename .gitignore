@@ -1,0 +1,56 @@
+# ---------------------------------------------------------------------------
+# COPYRIGHTED MATERIAL - never commit any of this. See docs/LEGAL.md.
+# ---------------------------------------------------------------------------
+# ROM images, in any container or byte order
+*.z64
+*.n64
+*.v64
+*.rom
+*.ndd
+*.bin
+*.zip
+*.7z
+*.rar
+# Everything in rom/ except its README
+/rom/*
+!/rom/README.md
+
+# Output derived from the ROM: recompiled C, disassembly, extracted assets
+/generated/
+/RecompiledFuncs/
+/asm/
+/assets/
+/extracted/
+*.elf
+*.map
+
+# Redistributable builds contain recompiled game code - do not commit them
+*.3dsx
+*.cia
+*.3ds
+*.cxi
+*.smdh
+
+# ---------------------------------------------------------------------------
+# Build and tooling
+# ---------------------------------------------------------------------------
+/build*/
+/out/
+*.o
+*.d
+*.a
+compile_commands.json
+.ccache/
+__pycache__/
+*.pyc
+.venv/
+.splat/
+.splache
+
+# Editor / OS / AI tooling
+.vscode/
+.idea/
+*.swp
+.DS_Store
+.claude/settings.local.json
+graphify-out/

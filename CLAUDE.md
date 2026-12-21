@@ -1,0 +1,62 @@
+# ink-ribbon
+
+Static recompilation of Resident Evil 2 (N64, USA Rev 1) for the Nintendo 3DS.
+Primary target is the **Old 3DS** (ARM11 268 MHz, 64-80 MB). Public repository.
+
+Read before working: `docs/ARCHITECTURE.md` (stack and hardware limits),
+`docs/ROADMAP.md` (current phase and exit tests), `docs/LEGAL.md`.
+
+## Hard rules
+
+1. **Never commit copyrighted material**: the ROM, recompiler output
+   (`generated/`), disassembly (`asm/`), extracted assets, or built
+   `.3dsx`/`.cia`/`.elf` files. Never `git add -f` an ignored file. Never
+   paste more than a few instructions of disassembly or any game asset into
+   committed docs, commit messages, issues or PRs.
+2. Before any commit, run `git status --short` and confirm nothing derived
+   from the ROM is staged. Stage files by name, not `git add -A`.
+3. Never send ROM contents to an external service.
+4. The ROM in `rom/` is read-only input. Do not modify, rename or delete it.
+
+## Commands
+
+```sh
+tools/check_env.sh     # which tools are installed / missing
+tools/verify_rom.sh    # check the ROM hash
+```
+
+No build exists yet. When one is added, document the commands here.
+
+## How to work in this repo
+
+- **Follow the phases.** Do not write 3DS code for something that has not been
+  proven on the desktop runtime first (see ROADMAP Phase 2).
+- **Evidence over memory.** Knowledge of this game's internals is thin and
+  unreliable. Claims about the ROM must come from inspecting it (splat output,
+  hexdumps, disassembly). In docs, mark anything unconfirmed with
+  **(verify)** and remove the marker once checked.
+- **Check upstream before inventing.** N64Recomp, N64ModernRuntime and
+  rt64-3ds move fast and their READMEs lag. Read the actual source and the
+  Tooie3D port for how something is done before designing our own.
+- **Record findings** about the ROM in `docs/ROM_NOTES.md`: addresses, formats
+  and behavior in our own words, with how each was determined.
+- **Old 3DS is the judge.** Emulator results do not count for performance or
+  GPU correctness. Ask the user to test on hardware and say exactly what to
+  look for. Avoid heap allocation and 64-bit math in per-frame paths; no NEON.
+- Game-specific fixes go in our patch/hook code, not as edits to generated
+  output or to submodules. Submodule changes are kept as patch files.
+- Addresses are written as `0x80XXXXXX` (virtual) or `ROM 0xXXXXXX`; always
+  say which.
+
+## Layout
+
+`config/` recomp and splat configuration · `docs/` documentation ·
+`rom/` user ROM (ignored) · `tools/` scripts · planned: `src/`, `platform/`,
+`lib/` (submodules). Ignored outputs: `generated/`, `asm/`, `build/`.
+
+## Conventions
+
+- C11 / C++20 for host code, 4-space indent. Bash scripts use
+  `set -euo pipefail`. Python 3.12, standard library where possible.
+- Commit messages: imperative subject, under 72 characters, with a body
+  explaining why when it is not obvious.

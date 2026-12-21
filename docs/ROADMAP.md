@@ -1,0 +1,74 @@
+# Roadmap
+
+Each phase ends with something observable. Do not start a phase before the
+previous one's exit test passes.
+
+## Phase 0 - Project setup (current)
+
+- [x] Repository structure, documentation, legal boundaries
+- [x] Environment check script, ROM verification
+- [ ] Install missing tools (`tools/check_env.sh` passes)
+- [ ] Choose a license (recommendation: GPL-3.0, to match N64ModernRuntime)
+- [ ] Build and run a libctru hello-world on the real Old 3DS via `3dslink`
+
+## Phase 1 - Understand the ROM
+
+Answer, with evidence, in `docs/ROM_NOTES.md`:
+
+- Where is the code? Boot segment, main segment, any overlays. Is any code
+  compressed or loaded and relocated at run time? Is the TLB used?
+- Which libultra version? (splat can identify libultra functions.)
+- Which RSP microcodes are present: graphics, audio (MusyX?), FMV tasks.
+- How are files located on the cartridge (file table format)?
+
+Exit test: a `config/splat.yaml` that splits the ROM, and a rebuilt ROM from
+the split that matches the original SHA-1.
+
+## Phase 2 - Recompile on the PC
+
+Get the game running on desktop first, with stock N64ModernRuntime and RT64,
+where debugging is easy. This separates "the recompilation is wrong" from
+"the 3DS port is wrong".
+
+- Build an ELF with symbols from the split; write `config/re2.us.rev1.toml`.
+- Recompile RSP microcode, or select HLE implementations.
+- Stub and patch until it boots.
+
+Exit test: reach the title screen and start a new game on PC.
+
+## Phase 3 - First boot on 3DS
+
+- Add rt64-3ds; replicate Tooie3D's build (`nmr-patch`, `host-tools`,
+  `codegen`, `3dsx`/`cia` targets) for this game.
+- ROM streaming from `sdmc:/3ds/ink-ribbon/`.
+
+Exit test: title screen on the real Old 3DS.
+
+## Phase 4 - Playable
+
+Backgrounds, models, menus, audio, saves, controls mapped to 3DS buttons.
+
+Exit test: play from the start to the police station on hardware.
+
+## Phase 5 - Performance and polish
+
+Stable frame rate on Old 3DS, FMV, bottom-screen use (map, inventory),
+optional stereoscopic 3D, CIA packaging.
+
+## Risks, most serious first
+
+1. **No decompilation exists.** N64Recomp needs accurate function boundaries
+   and relocation data. Wrong boundaries produce crashes that are slow to
+   diagnose. Mitigation: matching splat build first (Phase 1 exit test).
+2. **Runtime-loaded or compressed code.** If the game decompresses code or
+   relocates overlays itself, the recompiler configuration gets much harder.
+3. **Custom RSP microcode** for FMV and audio. Each needs recompiling or an
+   HLE implementation, and FMV decode may be too slow on a 268 MHz ARM11.
+   Fallback: skip FMVs, or pre-transcode them from the user's ROM at install
+   time on the PC.
+4. **Background decoding cost.** Each room's background is decompressed on
+   the CPU; this could cause long room transitions on Old 3DS.
+5. **Memory.** 64-80 MB must hold recompiled code, 4-8 MB RDRAM, textures and
+   the runtime. Recompiled code size is unknown until Phase 2.
+6. **Renderer gaps.** Framebuffer effects and a non-F3DEX microcode, if
+   present, need work in rt64-3ds.

@@ -1,0 +1,71 @@
+# Toolchain
+
+Run `tools/check_env.sh` to see what is present. Development happens on Linux
+(Ubuntu 24.04 under WSL2 is the reference machine).
+
+## Host tools
+
+```sh
+sudo apt install build-essential git cmake ninja-build clang lld llvm \
+                 python3 python3-pip ccache binutils-mips-linux-gnu
+```
+
+- `clang` + `ld.lld`: compile and link MIPS patch code that N64Recomp consumes.
+- `binutils-mips-linux-gnu`: assemble the splat disassembly into the ELF that
+  N64Recomp needs for symbol metadata.
+- `llvm`: provides `llvm-objdump` and friends (optional, convenient).
+
+## devkitPro (3DS)
+
+Install devkitPro pacman following <https://devkitpro.org/wiki/Getting_Started>,
+then:
+
+```sh
+sudo dkp-pacman -S 3ds-dev
+```
+
+`DEVKITPRO=/opt/devkitpro` and `DEVKITARM=/opt/devkitpro/devkitARM` must be
+exported. Reference versions: devkitARM r68, libctru 2.7.1, citro3d 1.7.1.
+
+## CIA packaging: makerom and bannertool
+
+These are not in devkitPro's repositories. A CIA build matters on Old 3DS
+because an installed title can request more memory than the 64 MB a `.3dsx`
+gets from the Homebrew Launcher.
+
+- **makerom**: prebuilt binaries at
+  <https://github.com/3DSGuy/Project_CTR/releases>. Unzip and put `makerom` on
+  your `PATH` (for example `~/.local/bin`).
+- **bannertool**: the original repository is gone; build a maintained fork
+  from source (for example <https://github.com/carstene1ns/3ds-bannertool>,
+  CMake) and put the binary on your `PATH`.
+
+## splat (ROM splitting / disassembly)
+
+```sh
+uv tool install 'splat64[mips]'      # or: pipx install 'splat64[mips]'
+```
+
+## N64Recomp
+
+Built from source as a host tool once it is added as a submodule (Phase 2).
+It needs CMake 3.20+ and a C++20 compiler, both already covered above.
+
+## Testing
+
+- **Real hardware (authoritative):** Old 3DS XL with Luma3DS. Open the
+  Homebrew Launcher, press Y to wait for a network transfer, then from the PC:
+
+  ```sh
+  3dslink -a <3ds-ip-address> build/ink-ribbon.3dsx
+  ```
+
+  Under WSL2 the automatic discovery broadcast does not reach the LAN, so
+  always pass `-a`. Receiving stdout back from the console (`3dslink -s`)
+  needs inbound connections to WSL, which requires mirrored networking mode
+  or a Windows port forward.
+- **Crash dumps:** enable Luma3DS exception handlers (hold Select on boot);
+  dumps land in `sdmc:/luma/dumps/arm11/` and can be decoded against the ELF.
+- **Emulator (fast iteration only):** Azahar, installed on the Windows side.
+  It is far faster and more forgiving than an Old 3DS; never treat it as
+  evidence of performance or of PICA200 correctness.
