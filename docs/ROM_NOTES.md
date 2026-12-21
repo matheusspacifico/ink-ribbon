@@ -444,7 +444,9 @@ three with `0x8001B740`, and no other graphics microcode. Whether the other
 five are reachable some other way (for example the xbus variants through a
 debug option; the strings `XBUS` and `FIFO` exist in main's rodata) is not
 known **(verify)**. For the renderer this means F3DEX2-family display lists
-plus S2DEX2 object/background commands; check rt64-3ds for both.
+plus S2DEX2 object/background commands; check rt64-3ds for both. Desktop
+RT64 handles both: the opening screens and the title screen are drawn
+correctly by the windowed PC build.
 
 ### Audio
 

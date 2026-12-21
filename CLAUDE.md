@@ -34,8 +34,10 @@ tools/recompile.sh          # N64Recomp: build/re2.elf -> generated/funcs/ (igno
 tools/recompile_rsp.sh      # RSPRecomp: config/rsp/*.toml -> generated/rsp/ (ignored)
 tools/find_missed_funcs.py  # must report 0; lists functions the split merged
 tools/find_spin_loops.py    # must report 0; busy-wait loops without a hook
-tools/build_pc.sh           # desktop build -> build/pc/ink-ribbon-headless
+tools/build_pc.sh           # desktop build -> build/pc/ink-ribbon-headless and build/pc/ink-ribbon
+tools/build_pc.sh --headless-only   # skip RT64; needs no SDL2 or Vulkan
 build/pc/ink-ribbon-headless rom/baserom.us.rev1.z64 --seconds 10 [--mem 8] [--verbose] [--trace-sched]
+build/pc/ink-ribbon rom/baserom.us.rev1.z64 [--seconds N] [--mem 8] [--verbose]   # window (RT64 + SDL2)
 tools/hello3ds/build.sh   # 3DS smoke test -> build/hello3ds/hello3ds.3dsx
 ```
 
@@ -45,8 +47,10 @@ then rerun `tools/recompile.sh` and `tools/recompile_rsp.sh`, which must
 each end with one `ok:` line.
 splat reads the *expanded* image (`build/*.expanded.z64`: cartridge plus
 inflated code at ROM 0x4000000+), not the cartridge; see `docs/ROM_NOTES.md`.
-The desktop build so far is headless (no video, audio or input): it runs the
-recompiled game on the stock runtime and prints what the game does. When it
+The headless executable has no video, audio or input: it runs the
+recompiled game on the stock runtime and prints what the game does. The
+windowed one adds RT64 and SDL2 (keys are listed at the top of
+`src/main/main_window.cpp`). When either
 stops (crash or `--seconds` limit) it prints the most recent recompiled
 functions and the host stack of every game thread: a thread shown inside
 `osRecvMesg` is blocked, one shown inside recompiled code is spinning. It defaults
@@ -81,8 +85,9 @@ build-time copies · `docs/` documentation ·
 `rom/` user ROM (ignored) · `tools/` scripts · `platform/3ds/` 3DS-side code
 (so far only the SD-card logger) · `logs/` console logs the user copies in
 for analysis (ignored; read `logs/log.txt` when asked about a run) ·
-`lib/` submodules (N64Recomp, N64ModernRuntime; never edited in place) ·
-`src/` host code: `main/` entry points, `game/` hooks and libultra
+`lib/` submodules (N64Recomp, N64ModernRuntime, rt64; never edited in place) ·
+`src/` host code: `main/` entry points (`host.cpp` is shared by both),
+`pc/` RT64 renderer glue, `game/` hooks and libultra
 replacements, `include/` headers (`re2_host.h` and `trace.h` are compiled
 into the generated code, `re2_rsp.h` into the generated microcode). Ignored outputs: `generated/`, `asm/`, `assets/`, `build/`.
 

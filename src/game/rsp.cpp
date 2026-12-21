@@ -5,6 +5,7 @@
 #include <atomic>
 #include <cinttypes>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "librecomp/addresses.hpp"
@@ -58,6 +59,41 @@ std::atomic<Microcode*> running{ nullptr };
 Microcode* current = nullptr;
 uint8_t dmem_after_last_task[0x1000];
 
+// Diagnostic: RE2_DUMP_TASK=<run>:<directory> writes the memory that run
+// number <run> of each movie task read and wrote to files in <directory>,
+// for looking at a frame outside the game. The files are game data: keep
+// them out of the repository.
+const char* dump_dir = nullptr;
+uint64_t dump_run = 0;
+
+void dump_range(uint8_t* rdram, const char* task, const char* what, uint32_t addr, uint32_t size) {
+    char path[512];
+    snprintf(path, sizeof(path), "%s/%s_%s_%06X.bin", dump_dir, task, what, (unsigned)(addr & 0xFFFFFF));
+    FILE* f = fopen(path, "wb");
+    if (f == nullptr) {
+        return;
+    }
+    for (uint32_t i = 0; i < size; i++) {
+        fputc((uint8_t)MEM_B(i, (int64_t)(int32_t)((addr & 0xFFFFFF) + 0x80000000U)), f);
+    }
+    fclose(f);
+}
+
+void dump_task(uint8_t* rdram, const char* name, const uint32_t* args) {
+    printf("[rsp] dumping %s run %" PRIu64 ":", name, dump_run);
+    for (int i = 0; i < 10; i++) {
+        printf(" %08" PRIX32, args[i]);
+    }
+    printf("\n");
+    // Generous fixed sizes around each address argument; the layout is
+    // worked out from the files.
+    for (int i = 0; i < 4; i++) {
+        char what[8];
+        snprintf(what, sizeof(what), "arg%d", i);
+        dump_range(rdram, name, what, args[i], 0x40000);
+    }
+}
+
 // What the SP task thread calls for every task we recognise. On entry
 // librecomp has copied the task header to DMEM 0xFC0 and 0xF80 bytes from
 // task.ucode_data to DMEM 0.
@@ -87,9 +123,18 @@ RspExitReason run_microcode(uint8_t* rdram, uint32_t ucode_addr) {
         fflush(stdout);
     }
 
+    uint32_t args[10];
+    for (uint32_t i = 0; i < 10; i++) {
+        args[i] = RSP_MEM_W_LOAD(i * 4, 0);
+    }
+
     running.store(current);
     RspExitReason reason = current->func(rdram, ucode_addr);
     running.store(nullptr);
+
+    if (dump_dir != nullptr && n == dump_run) {
+        dump_task(rdram, current->name, args);
+    }
     memcpy(dmem_after_last_task, dmem, sizeof(dmem_after_last_task));
     return reason;
 }
@@ -97,6 +142,17 @@ RspExitReason run_microcode(uint8_t* rdram, uint32_t ucode_addr) {
 } // namespace
 
 RspUcodeFunc* re2::get_rsp_microcode(const OSTask* task) {
+    static bool env_read = false;
+    if (!env_read) {
+        env_read = true;
+        if (const char* env = getenv("RE2_DUMP_TASK")) {
+            char* colon = nullptr;
+            dump_run = strtoull(env, &colon, 10);
+            if (colon != nullptr && *colon == ':') {
+                dump_dir = colon + 1;
+            }
+        }
+    }
     current = find_microcode(task->t.ucode);
     if (current == nullptr) {
         fprintf(stderr, "[rsp] no recompiled microcode for task type %" PRIu32

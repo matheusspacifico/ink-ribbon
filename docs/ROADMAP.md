@@ -52,8 +52,11 @@ where debugging is easy. This separates "the recompilation is wrong" from
       with RSPRecomp (`tools/recompile_rsp.sh`) and run in place of the
       console's RSP. The headless build plays the intro movie to its end
       and continues.
-- [ ] RT64 + SDL2: a window, input and audio output (needs SDL2 and Vulkan
-      development packages installed).
+- [x] RT64 + SDL2: a window, input and audio output
+      (`build/pc/ink-ribbon`). The opening screens, the intro movie and the
+      title screen are drawn correctly. Only tested on a software Vulkan
+      device (llvmpipe) so far; sound has been checked by sample values,
+      not by ear.
 - [ ] Stub and patch until the title screen and a new game work.
 
 Exit test: reach the title screen and start a new game on PC.

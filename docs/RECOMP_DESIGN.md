@@ -239,6 +239,18 @@ into a 100 MB copy. `src/include/re2_rsp.h` is force-included into
 decodes length, count and skip, aligns both addresses to 8 bytes and
 leaves them advanced, as the console does.
 
+**Packed byte loads.** librecomp's `LUV`, `LHV` and `LFV` shift a byte
+read as *signed*, so every byte from 0x80 up loads as a negative number.
+The "decode video frame" microcode loads its luma and chroma with them, and
+chroma sits around 0x80: the movie came out blocky and green while the
+planes going into the task were a clean picture (compared by dumping
+both). `patches/N64ModernRuntime/0001-*.patch` changes the four reads to
+unsigned. The header is compiled into each microcode, so the build patches
+a copy of it and gives the microcode library that copy first in its
+include path; the submodule and everything else built from it are
+untouched. Both this and the DMA fix are runtime bugs, not game quirks,
+and could go upstream.
+
 Not modelled: `SP_STATUS`. Each task ends by setting a signal bit and
 executing `break`; RSPRecomp drops the status write and the runtime's
 `osSpTaskYielded` always answers "not yielded".
@@ -294,6 +306,16 @@ There is a fourth case, found when the game first ran:
    than quirks of the game and could be offered upstream; until then no
    submodule is modified.
 
+One more shortcoming is handled by ordering instead of replacement: the
+game calls `osViSetSpecialFeatures` before `osViSetMode`. libultra's VI
+manager starts with a default mode, so that is legal; the runtime's
+version dereferences a mode pointer that is null until `osViSetMode`, or
+until its own VI thread has installed the dummy mode it uses while no game
+is running. `host::start_game_when_ready` (`src/main/host.cpp`) therefore
+waits for two retraces before starting the game. Without it the windowed
+build, whose renderer takes longer to come up, crashed in the game's first
+VI call, and the headless build only worked by timing.
+
 Two more replacements are not libultra at all: `idle_loop` (the idle
 thread's endless loop) becomes ultramodern's `pause_self`, and the `break`
 after `boot_main` in the entry code becomes a return.
@@ -336,4 +358,11 @@ on the PC the hooks are enough so far.
    game to the intro movie.
 2. RSP microcode (section 5). **Done.** The headless build plays the
    intro movie through and carries on into what follows it.
-3. RT64 and SDL2 for video, input and audio output.
+3. RT64 and SDL2 for video, input and audio output. **Done**
+   (`build/pc/ink-ribbon`): `src/pc/rt64_context.cpp` is Zelda64Recomp's
+   render context reduced to what this runtime version's interface needs,
+   and `src/main/main_window.cpp` owns the SDL window, events, an audio
+   stream that resamples the game's 22050 Hz output to the device, and
+   the button map. RT64 identifies both of the game's graphics microcodes
+   from its own database. Seen so far, on a software Vulkan device: the
+   opening screens, the intro movie and the title screen.

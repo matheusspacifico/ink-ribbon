@@ -23,6 +23,21 @@ endif()
 
 add_subdirectory(lib/N64ModernRuntime)
 
+# The windowed executable needs RT64 (lib/rt64), SDL2 and a Vulkan loader.
+# -DRE2_WINDOWED=OFF builds only the headless one, which needs none of them.
+option(RE2_WINDOWED "Build the windowed executable (RT64 + SDL2)" ON)
+if(RE2_WINDOWED)
+    if(NOT EXISTS "${CMAKE_SOURCE_DIR}/lib/rt64/CMakeLists.txt")
+        message(FATAL_ERROR "lib/rt64 is missing; run: git submodule update --init --recursive")
+    endif()
+    # As Zelda64Recomp does: a static RT64 that takes an SDL window and
+    # makes its Vulkan surface through SDL.
+    set(RT64_STATIC TRUE)
+    set(RT64_SDL_WINDOW_VULKAN TRUE)
+    add_subdirectory(lib/rt64 "${CMAKE_BINARY_DIR}/rt64" EXCLUDE_FROM_ALL)
+    target_include_directories(rt64 PRIVATE "${CMAKE_BINARY_DIR}/rt64/src")
+endif()
+
 set(NMR "${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime")
 set(RECOMP_INCLUDES
     "${NMR}/N64Recomp/include"
@@ -49,7 +64,31 @@ file(GLOB RSP_SOURCES CONFIGURE_DEPENDS "${GENERATED}/rsp/*.cpp")
 if(NOT RSP_SOURCES)
     message(FATAL_ERROR "generated/rsp/ is missing; run tools/recompile_rsp.sh")
 endif()
+# librecomp's RSP vector unit is a header compiled into each microcode. The
+# submodule is not edited: the header is copied into the build directory,
+# patches/N64ModernRuntime/ is applied to the copy, and the copy's
+# directory comes first in the include path of the microcode only.
+set(NMR_PATCHED "${CMAKE_BINARY_DIR}/N64ModernRuntime-patched")
+set(RSP_VU_IMPL "librecomp/include/librecomp/rsp_vu_impl.hpp")
+file(GLOB NMR_PATCHES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/patches/N64ModernRuntime/*.patch")
+find_program(PATCH_PROGRAM patch REQUIRED)
+set(NMR_PATCH_COMMANDS "")
+foreach(p ${NMR_PATCHES})
+    list(APPEND NMR_PATCH_COMMANDS
+        COMMAND ${PATCH_PROGRAM} -d "${NMR_PATCHED}" -p1 --binary --quiet -i "${p}")
+endforeach()
+add_custom_command(
+    OUTPUT "${NMR_PATCHED}/${RSP_VU_IMPL}"
+    COMMAND ${CMAKE_COMMAND} -E copy "${NMR}/${RSP_VU_IMPL}" "${NMR_PATCHED}/${RSP_VU_IMPL}"
+    ${NMR_PATCH_COMMANDS}
+    DEPENDS "${NMR}/${RSP_VU_IMPL}" ${NMR_PATCHES}
+    COMMENT "Patching a copy of librecomp's rsp_vu_impl.hpp"
+    VERBATIM)
+add_custom_target(PatchedRuntimeHeaders DEPENDS "${NMR_PATCHED}/${RSP_VU_IMPL}")
+
 add_library(RecompiledRsp STATIC ${RSP_SOURCES})
+add_dependencies(RecompiledRsp PatchedRuntimeHeaders)
+target_include_directories(RecompiledRsp BEFORE PRIVATE "${NMR_PATCHED}/librecomp/include")
 target_include_directories(RecompiledRsp PRIVATE ${RECOMP_INCLUDES})
 target_compile_options(RecompiledRsp PRIVATE -O2 -g0 -w
     # Replaces librecomp's SP DMA with one that knows the row count and skip.
@@ -61,6 +100,7 @@ endif()
 
 add_executable(ink-ribbon-headless
     src/main/main_headless.cpp
+    src/main/host.cpp
     src/game/boot.cpp
     src/game/os.cpp
     src/game/overlays.cpp
@@ -75,3 +115,34 @@ target_link_options(ink-ribbon-headless PRIVATE -rdynamic)
 find_package(Threads REQUIRED)
 target_link_libraries(ink-ribbon-headless PRIVATE
     RecompiledFuncs RecompiledRsp librecomp ultramodern Threads::Threads ${CMAKE_DL_LIBS})
+
+if(RE2_WINDOWED)
+    find_package(SDL2 REQUIRED)
+    add_executable(ink-ribbon
+        src/main/main_window.cpp
+        src/main/host.cpp
+        src/pc/rt64_context.cpp
+        src/game/boot.cpp
+        src/game/os.cpp
+        src/game/overlays.cpp
+        src/game/rsp.cpp
+        src/game/trace.cpp)
+    set(RT64_DIR "${CMAKE_SOURCE_DIR}/lib/rt64")
+    target_include_directories(ink-ribbon PRIVATE
+        "${GENERATED}/funcs" "${GENERATED}" ${RECOMP_INCLUDES}
+        "${RT64_DIR}/src" "${RT64_DIR}/src/rhi" "${RT64_DIR}/src/render"
+        "${RT64_DIR}/src/contrib" "${RT64_DIR}/src/contrib/hlslpp/include"
+        "${RT64_DIR}/src/contrib/dxc/inc"
+        "${CMAKE_BINARY_DIR}/rt64/src"
+        ${SDL2_INCLUDE_DIRS})
+    target_compile_definitions(ink-ribbon PRIVATE
+        RE2_TRACE=$<BOOL:${RE2_TRACE}> HLSL_CPU RT64_SDL_WINDOW_VULKAN)
+    target_compile_options(ink-ribbon PRIVATE -fno-strict-aliasing -fms-extensions)
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+        target_compile_options(ink-ribbon PRIVATE -march=nehalem)
+    endif()
+    target_link_options(ink-ribbon PRIVATE -rdynamic)
+    target_link_libraries(ink-ribbon PRIVATE
+        RecompiledFuncs RecompiledRsp librecomp ultramodern rt64 SDL2::SDL2
+        Threads::Threads ${CMAKE_DL_LIBS})
+endif()

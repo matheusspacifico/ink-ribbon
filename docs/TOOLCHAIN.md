@@ -84,24 +84,56 @@ anything or a result does not contain exactly one `break`.
 ## Desktop build (Phase 2)
 
 ```sh
-tools/build_pc.sh       # CMake + Ninja + clang -> build/pc/ink-ribbon-headless
+tools/build_pc.sh                  # -> build/pc/ink-ribbon-headless and build/pc/ink-ribbon
+tools/build_pc.sh --headless-only  # -> build/pc/ink-ribbon-headless only
 build/pc/ink-ribbon-headless rom/baserom.us.rev1.z64 --seconds 10
+build/pc/ink-ribbon rom/baserom.us.rev1.z64
 ```
 
-Needs only what is listed under Host tools. The executable contains
-recompiled game code and must not be distributed. It copies the ROM into
-`build/pc/userdata/` (the runtime's own store) on first run.
+CMake + Ninja + clang. Both executables contain recompiled game code and
+must not be distributed. They copy the ROM into `build/pc/userdata/` (the
+runtime's own store) on first run.
 
-Options: `--seconds N` stops after N seconds and prints a summary, the
-last recompiled functions entered and each game thread's host stack;
-`--mem 8` reports an Expansion Pak (default is 4 MiB); `--verbose` logs
-every display list, overlay change and the first runs of each RSP
-microcode; `--trace-sched` logs every message the game's scheduler thread
-receives and every RSP task it starts, with a millisecond time. `-DRE2_TRACE=OFF` (passed through
-`tools/build_pc.sh`) removes the per-function trace hook.
+`ink-ribbon-headless` needs only what is listed under Host tools. Options:
+`--seconds N` stops after N seconds (default 10) and prints a summary, how
+often each RSP microcode ran, the last recompiled functions entered and
+each game thread's host stack; `--mem 8` reports an Expansion Pak (default
+is 4 MiB); `--verbose` logs every display list, overlay change and the
+first runs of each RSP microcode; `--trace-sched` logs every message the
+game's scheduler thread receives and every RSP task it starts, with a
+millisecond time. `-DRE2_TRACE=OFF` (passed through `tools/build_pc.sh`)
+removes the per-function trace hook.
 
-A windowed build with RT64 will additionally need SDL2 and Vulkan
-development packages, which are not installed on the reference machine yet.
+`ink-ribbon` is the same game with a window: RT64 (`lib/rt64`, the commit
+Zelda64Recomp's `dev` branch pins) for video and SDL2 for the window,
+keyboard/controller and audio output. It takes the same options;
+`--seconds` is off unless given. It additionally needs:
+
+```sh
+sudo apt install libsdl2-dev libgtk-3-dev libvulkan-dev vulkan-tools
+```
+
+and a Vulkan device, which RT64 picks by itself; the executable prints
+the device name at start. **On the reference machine (WSL2) the only
+Vulkan device is Mesa's `llvmpipe`, a CPU rasteriser**: `vulkaninfo
+--summary` lists nothing else, and there is no ICD for the NVIDIA GPU that
+`nvidia-smi` sees. RT64 runs on it and the picture is right, but nothing
+measured there says anything about a GPU. Getting a GPU device into WSL
+needs Mesa's `dzn` (Vulkan on D3D12) driver, which the Ubuntu 24.04 Mesa
+packages do not ship **(verify before relying on it)**.
+
+Two patch files are applied to build-time copies of runtime sources, never
+to the submodules: `patches/N64Recomp/` by `tools/build_host_tools.sh`
+(above), and `patches/N64ModernRuntime/` by the CMake build, which patches
+a copy of `librecomp/rsp_vu_impl.hpp` in `build/pc/` and puts it first in
+the include path of the recompiled microcode. That patch makes the `LUV`,
+`LHV` and `LFV` vector loads read bytes as unsigned.
+
+`RE2_DUMP_TASK=<run>:<directory>` in the environment makes either
+executable write the memory around the address arguments of run number
+`<run>` of each RSP task to files in `<directory>`, for looking at a movie
+frame outside the game. Those files are game data; keep them out of the
+repository.
 
 ## Testing
 
