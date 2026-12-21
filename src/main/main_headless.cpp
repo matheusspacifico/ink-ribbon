@@ -4,6 +4,7 @@
 // show how far the game runs before video and audio are connected.
 //
 //   ink-ribbon-headless <rom.z64> [--seconds N] [--mem 4|8] [--verbose]
+//                       [--trace-sched]
 #include <atomic>
 #include <chrono>
 #include <cinttypes>
@@ -26,6 +27,13 @@ extern "C" void recomp_entrypoint(uint8_t* rdram, recomp_context* ctx);
 gpr get_entrypoint_address();
 
 bool re2::verbose = false;
+bool re2::trace_sched = false;
+
+uint32_t re2::now_ms() {
+    static const auto start = std::chrono::steady_clock::now();
+    return (uint32_t)std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - start).count();
+}
 
 namespace {
 
@@ -136,6 +144,7 @@ void watchdog(int seconds) {
     }
     printf("[host] time limit reached\n");
     fflush(stdout);
+    re2::print_rsp_counts();
     re2::print_trace();
     re2::print_thread_stacks();
     fflush(nullptr);
@@ -151,6 +160,9 @@ int main(int argc, char** argv) {
         if (strcmp(argv[i], "--verbose") == 0) {
             re2::verbose = true;
         }
+        else if (strcmp(argv[i], "--trace-sched") == 0) {
+            re2::trace_sched = true;
+        }
         else if (strcmp(argv[i], "--seconds") == 0 && i + 1 < argc) {
             seconds = atoi(argv[++i]);
         }
@@ -162,11 +174,12 @@ int main(int argc, char** argv) {
         }
     }
     if (rom_path == nullptr) {
-        fprintf(stderr, "usage: %s <rom.z64> [--seconds N] [--mem 4|8] [--verbose]\n", argv[0]);
+        fprintf(stderr, "usage: %s <rom.z64> [--seconds N] [--mem 4|8] [--verbose] [--trace-sched]\n", argv[0]);
         return 2;
     }
 
     re2::install_crash_report();
+    re2::now_ms();
 
     // The runtime keeps its own copy of the ROM here, next to the saves.
     std::filesystem::path config_path = std::filesystem::current_path() / "build" / "pc" / "userdata";

@@ -30,6 +30,10 @@ void re2_osYieldThread(uint8_t* rdram, void* ctx);
 void re2_osStartThread(uint8_t* rdram, void* ctx);
 void re2_osStopThread(uint8_t* rdram, void* ctx);
 void re2_osSetThreadPri(uint8_t* rdram, void* ctx);
+/* Host version of osSpTaskStartGo (src/game/rsp.cpp), same convention. */
+void re2_osSpTaskStartGo(uint8_t* rdram, void* ctx);
+/* The scheduler thread received a message; logged with --trace-sched. */
+void re2_trace_sched_msg(uint8_t* rdram, void* ctx);
 /* Replacement for the endless loop the game's idle thread ends in. */
 void idle_loop(uint8_t* rdram, void* ctx);
 

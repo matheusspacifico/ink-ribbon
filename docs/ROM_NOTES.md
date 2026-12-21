@@ -139,16 +139,18 @@ against a log of the message traffic on the PC build.
 
 ### Busy-wait loops
 
-Nine loops poll a memory location with no call inside, waiting for a
-higher-priority thread to change it (found with
+Ten loops poll a memory location, waiting for a higher-priority thread to
+change it. Nine have no call inside (found with
 `tools/find_spin_loops.py`, which looks for short backward branches around
-a load from a fixed address):
+a load from a fixed address); the tenth calls a function on every turn and
+was found when the PC build stopped in it:
 
 | Loop | Where | Waits for |
 | --- | --- | --- |
 | `0x8009F29C`, `0x8009F66C` | main, `0x8009EF50` and `0x8009F60C` | flag at `0x801344F4`, set to 2 before queueing the "resize" RSP task |
 | `0x800A51AC`, `0x800A5244`, `0x800A5384`, `0x800A541C` | main, MusyX | flags at `...3FA2` and `...3F4C` |
 | `0x80181714`, `0x801817F4`, `0x80181824` | overlay 2 | word at `...44C4` |
+| `0x8018184C` | overlay 2, `0x8018152C` | same word: calls `0x801806F4` (starts the movie's sounds when the frame counter reaches their frame) for as long as the word is 3 |
 
 The first was found because the PC build stopped there with one thread
 spinning; without preemption such a loop never ends.
@@ -401,7 +403,7 @@ the unnamed SI users has not been checked; saves may instead go through
 
 | Address | Size | What |
 | --- | --- | --- |
-| `0x80018A80` | 0xD0 | rspboot. Every task uses it as its boot microcode with size 0xD0 |
+| `0x80018A80` | 0xD0 | rspboot. Every task uses it as its boot microcode with size 0xD0. It is the stock one (read from its disassembly, made with RSPRecomp): `ucode_data_size` bytes of data to DMEM 0, 0xF80 bytes of text to IMEM `0x1080`, jump to `0x1080` |
 | `0x80018B50`-`0x8001B740` | 0x2BF0 | graphics text, not referenced by address |
 | `0x8001B740`-`0x8001F7C0` | 0x4080 | graphics text; S2DEX2 fifo starts here |
 | `0x8001F7C0`-`0x800241E0` | 0x4A20 | graphics text; F3DEX2.Rej fifo starts here |
@@ -492,6 +494,57 @@ submitted):
 - All of these tasks have type 1 (`M_GFXTASK`) with flags 4 and a null data
   pointer, so a runtime that sorts tasks by type sends them to the
   renderer as display lists.
+
+What the microcode itself shows (RSPRecomp output, and the values logged
+when each task starts on the PC build):
+
+- Sizes of the four in overlay 2, from where each `break` and the next
+  entry sequence are: `0x80184060` 0x410, `0x80184470` 0x370,
+  `0x801847E0` 0x190, `0x80184970` 0x150.
+- All five read their arguments as words from the start of their data
+  block (DMEM 0) and never look at `data_ptr`. They end by setting SP
+  signal 2 and executing `break`.
+- All five call their DMA routines with `bgezal`, and the resize task
+  reads and writes the vector compare flags with `cfc2`/`ctc2`.
+- "Decode video frame" is a colour conversion: it reads three planes and
+  writes RGBA. For the intro movie its arguments are three RDRAM addresses
+  (luma, two chroma), a destination, 0xF0 and 0x78 (240x120), 2, 0x3C
+  (60 passes of two rows), `0x060013BF` and 0x840. The ninth is written to
+  `SP_WR_LEN` as it is: 0x3C0 bytes per row, 2 rows, 0x60 bytes skipped
+  after each row, which is a 240-pixel row of 32-bit pixels placed in a
+  264-pixel-wide buffer **(verify the buffer width against the code that
+  allocates it)**. So the microcode relies on the row count and skip
+  fields of the SP DMA length register.
+- The other two overlay 2 tasks (`0x80184060`, `0x801847E0`) are not
+  submitted during the intro movie.
+
+How a movie is driven (read from `0x8009F60C`, `0x8009F834`, `0x8009EC1C`
+and overlay 2's `0x8018152C`):
+
+- The scheduler thread calls `0x8009F60C` on every retrace while the word
+  at `0x801344C0` is 3. It is a state machine (state copied from
+  `0x801344C8` to `0x801344C4` on entry) that swaps the two movie
+  framebuffers with `osViSwapBuffer`, counts frames at `0x801344D4` and
+  queues the RSP tasks through `0x8009EC1C`, which sets the flag at
+  `0x801344F4` to 1.
+- When the scheduler gets the SP-done message for such a task it calls
+  `0x8009F834`, which sends a message to queue `0x801344DC` (the movie
+  player in thread 2 waits on it) if the flag is 1 and clears the flag.
+- One state of `0x8009F60C` waits for that flag in a loop *on the
+  scheduler thread itself*, the thread that would clear it. That only
+  ends if the task finished before the retrace; on the console it always
+  has. A host that takes longer than a frame over one of these tasks
+  hangs here.
+- Thread 2 (`0x8018152C`) reads and decodes the stream and follows the
+  state word; it ends in the loop at `0x8018184C` above.
+
+Timeline of a PC run with no input (headless, 4 MiB): opening screens
+with four display lists per frame until 11 s; overlays 3 and 2 mapped;
+intro movie from 11 s to 32 s (272 "decode video frame" and 270 "fill
+double buffer" tasks, no display lists); four display lists per frame
+again until 64 s, then two per frame; resize tasks at 74 s; at 86 s
+overlay 2 is loaded again and a second movie starts. MusyX runs once per
+retrace pair throughout (about 30 tasks per second).
 
 The video data itself: several large files in the file table begin with
 `00 00 01 B3`, the MPEG-1/2 sequence header start code, followed by size

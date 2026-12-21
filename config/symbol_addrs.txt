@@ -27,7 +27,9 @@ overlay_table = 0x80012150;
 // N64Recomp, and the runtime's versions of these four do not cover what this
 // game does with them (docs/RECOMP_DESIGN.md, section 6). Under the re2_
 // name they are listed as ignored in the recompiler config and implemented
-// in src/game/os.cpp.
+// in src/game/os.cpp. osSpTaskStartGo is renamed the same way for a
+// different reason: the host version (src/game/rsp.cpp) decides which
+// tasks are display lists (docs/RECOMP_DESIGN.md, section 5).
 __osExceptionPreamble = 0x800006C0; // type:func size:0x10
 __osException = 0x800006D0; // type:func size:0x614
 send_mesg = 0x80000CE4; // type:func
@@ -130,7 +132,7 @@ __osSiDeviceBusy = 0x8000D2B0; // type:func
 __osSiRawWriteIo = 0x8000D2D0; // type:func
 __osSiRawReadIo = 0x8000D360; // type:func
 osSpTaskLoad = 0x8000D460; // type:func
-osSpTaskStartGo = 0x8000D66C; // type:func
+re2_osSpTaskStartGo = 0x8000D66C; // type:func (libultra osSpTaskStartGo, see above)
 __osSpDeviceBusy = 0x8000D9C0; // type:func
 __osSpRawStartDma = 0x8000D9E0; // type:func
 __osSpSetPc = 0x8000DAE0; // type:func

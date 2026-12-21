@@ -145,24 +145,107 @@ on the Old 3DS; measure first.
   `ignored` in the recompiler config (two of the names are ignored by
   N64Recomp itself). `tools/recompile.sh` fails if any of them, or any
   function the recompiler had to guess, appears in the output.
-- **At run time** ultramodern routes a task by its type
-  (`ultramodern/src/events.cpp`): type 1 goes to the renderer as a display
-  list; anything else goes to the game project's `get_rsp_microcode`
-  callback, which returns a function for the task or fails.
-  - Graphics (F3DEX2.Rej, S2DEX2): type 1, handled by RT64.
-  - Audio (MusyX): type 2, reaches the callback.
-  - FMV: the five tasks are **type 1 with flags 4**, so the runtime would
-    hand them to the renderer as display lists. They have to be caught in
-    the game's own submit code (`0x8009EA48`-`0x8009F278`) before
-    `osSpTaskStartGo`.
+- **Decided by the project owner:** MusyX audio and the five movie/image
+  tasks are recompiled with RSPRecomp, not replaced by HLE, and movies are
+  not skipped. Graphics (F3DEX2.Rej, S2DEX2) is the renderer's job.
 
-**Open, to be decided by the project owner, not here:** whether MusyX audio
-and the five FMV tasks are recompiled with RSPRecomp or implemented as HLE
-(three of the FMV tasks and MusyX v1 have HLE in mupen64plus-rsp-hle; two
-FMV tasks have none), and whether FMVs are skipped as a first step. Until
-then the host code reports such a task and completes it without running
-anything, which keeps the game's scheduler moving but produces no sound and
-no video frames.
+### Recompiling (`tools/recompile_rsp.sh`)
+
+One `config/rsp/<name>.toml` per microcode, output in `generated/rsp/`
+(ignored). All six are loaded by the same stock `rspboot` (read from its
+disassembly: it copies `ucode_data_size` bytes of data to DMEM 0, 0xF80
+bytes of text to IMEM `0x1080`, and jumps there), so every config has
+`text_address = 0x04001080` and the text's offset in the expanded image.
+The format follows Zelda64Recomp's `aspMain` and Tooie3D's `n_aspMain`
+configs; none of ours loads code into IMEM at run time, so there are no
+overlay slots.
+
+What each needed, found by reading RSPRecomp's output:
+
+- Indirect jumps. The five movie/image tasks only ever `jr $ra` after a
+  `jal`/`bgezal`, which RSPRecomp tracks. MusyX also jumps through copies
+  of `$ra` (`$30`, `$8`) and sets `$ra` once with a literal (`0x10D8`),
+  which is listed as an extra indirect target.
+- Instructions RSPRecomp does not have: `bgezal` (all five movie/image
+  tasks call their DMA routines with it) and `cfc2`/`ctc2` (the resize
+  task reads and writes the vector compare flags). librecomp's RSP class
+  already implements `CFC2`/`CTC2`; only the generator lacked the cases.
+  They are added by `patches/N64Recomp/0001-*.patch`, which
+  `tools/build_host_tools.sh` applies to a copy of the submodule in
+  `build/N64Recomp-src/`. The same patch makes an unknown instruction a
+  hard error: a release build of the stock tool prints a line and writes
+  the function without it.
+
+### Routing tasks at run time
+
+ultramodern routes a task by its type alone
+(`ultramodern/src/events.cpp`, `submit_rsp_task`): type 1 (`M_GFXTASK`) is
+copied to the renderer's queue, and the renderer thread reports SP *and* DP
+completion for it; any other type goes to the "SP task thread", which calls
+`recomp::rsp::run_task` (loads DMEM, asks the game project's
+`get_rsp_microcode` callback for a function, runs it) and then reports SP
+completion only.
+
+This game's movie/image tasks are type 1 with flags 4
+(`OS_TASK_LOADABLE`, no `OS_TASK_DP_WAIT`), so stock routing would hand
+them to the renderer as display lists. They are told apart by microcode
+address:
+
+| `task.ucode` | Goes to |
+| --- | --- |
+| `0x8001F7C0`, `0x8001B740` (type 1) | renderer, unchanged |
+| `0x80184060`, `0x80184470`, `0x801847E0`, `0x80184970`, `0x80031460` (type 1) | SP task thread, recompiled microcode |
+| `0x800B2700` (type 2) | SP task thread, recompiled MusyX (stock route) |
+| anything else | unchanged: stock routing, and `get_rsp_microcode` fails loudly for an unknown non-graphics task |
+
+The interception point is the game's `osSpTaskStartGo` (`0x8000D66C`), the
+one function every task start goes through (the scheduler calls it from
+three places). Like the thread functions in section 6 it is renamed
+(`re2_osSpTaskStartGo`) and listed as `ignored`, so the game's calls reach
+`src/game/rsp.cpp` instead of librecomp's version. For a movie/image task
+the host function:
+
+1. Copies the `OSTask` into a block obtained once from the runtime's own
+   heap (`recomp_alloc`; the heap lies outside the game's RDRAM but inside
+   the address space `TO_PTR` can reach) and sets the copy's type to 2.
+   The game's task structure is not modified.
+2. Calls `ultramodern::submit_rsp_task` with the copy. The stock SP task
+   thread then runs it exactly like an audio task and posts
+   `OS_EVENT_SP` when it returns. No `OS_EVENT_DP` is posted, as on the
+   N64, where these tasks never touch the RDP.
+
+One copy is enough: the SP runs one task at a time, the game's scheduler
+does not start another non-graphics task until it has the SP message, and
+that message is posted after the task thread has finished with the copy.
+
+`get_rsp_microcode` picks the recompiled function by `task.ucode` and
+returns a wrapper that makes two corrections around it:
+
+- The task header that `run_task` copied to DMEM `0xFC0` gets its type set
+  back to 1, so the microcode sees what the game wrote.
+- **DMEM outside the data block persists between tasks.** `run_task`
+  always loads 0xF80 bytes from `ucode_data`; `rspboot` loads only
+  `ucode_data_size` (0x80 for the movie/image tasks, 0x800 for MusyX) and
+  leaves the rest of DMEM as the previous task left it. Whether the movie
+  tasks rely on that is not known **(verify)**, so the wrapper keeps a
+  copy of DMEM from the end of the previous task and restores everything
+  from `ucode_data_size` up to `0xFC0` before running.
+
+**SP DMA.** librecomp's `DO_DMA_READ`/`DO_DMA_WRITE` copy "register value
++ 1" bytes. The movie microcode writes two picture rows per DMA using the
+row count and skip fields of the length register, which that reading turns
+into a 100 MB copy. `src/include/re2_rsp.h` is force-included into
+`generated/rsp/*.cpp` and replaces the two macros with a transfer that
+decodes length, count and skip, aligns both addresses to 8 bytes and
+leaves them advanced, as the console does.
+
+Not modelled: `SP_STATUS`. Each task ends by setting a signal bit and
+executing `break`; RSPRecomp drops the status write and the runtime's
+`osSpTaskYielded` always answers "not yielded".
+
+Tasks with an overlay 2 microcode address are only meaningful while
+overlay 2 is in slot C. The host does not check which overlay is loaded;
+it matches on the address alone.
 
 ## 6. libultra
 
@@ -222,15 +305,16 @@ calls. Two places where that matters for this game, both handled with
 hooks rather than a general mechanism:
 
 - The idle thread (`idle_loop`), replaced by `pause_self`.
-- Nine busy-wait loops that poll memory (ROM_NOTES, "Busy-wait loops").
+- Ten busy-wait loops that poll memory (ROM_NOTES, "Busy-wait loops").
   Each has a `[[patches.hook]]` calling `re2_spin_wait`, which waits up to
   1 ms for a host event, delivers it and lets higher-priority threads run.
   `tools/find_spin_loops.py` lists such loops and fails when one has no
   hook; run it after any change to the split.
 
-A loop that polls through a call (for example `osGetCount`) or is longer
-than the tool's window will not be found this way; the per-thread stack
-dump of the headless build shows such a thread as running, not blocked.
+A loop that polls through a call or is longer than the tool's window will
+not be found this way; the per-thread stack dump of the headless build
+shows such a thread as running, not blocked. The tenth loop (the end of a
+movie, `0x8018184C`) was found like that.
 
 One unexplained observation: a single headless run stopped after 12
 display lists with the main game thread blocked on the scheduler's client
@@ -250,6 +334,6 @@ on the PC the hooks are enough so far.
    audio back end that do nothing. **Done.** It proves boot, main load,
    overlay mapping (entries 1, 3 and 2 so far) and threading, and runs the
    game to the intro movie.
-2. The RSP decisions in section 5. The intro movie cannot advance without
-   them, and nothing after it has been reached.
+2. RSP microcode (section 5). **Done.** The headless build plays the
+   intro movie through and carries on into what follows it.
 3. RT64 and SDL2 for video, input and audio output.

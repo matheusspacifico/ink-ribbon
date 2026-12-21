@@ -55,6 +55,11 @@ ignored = [
     "re2_osStartThread",
     "re2_osStopThread",
     "re2_osSetThreadPri",
+    # libultra's osSpTaskStartGo. The host version (src/game/rsp.cpp) sends
+    # the movie/image tasks, which the game submits as graphics tasks, to
+    # their recompiled microcode instead of the renderer
+    # (docs/RECOMP_DESIGN.md, section 5).
+    "re2_osSpTaskStartGo",
     # The idle thread's endless loop; the host version sleeps until an event
     # arrives instead of spinning (src/game/os.cpp).
     "idle_loop",
@@ -227,3 +232,20 @@ text = "re2_spin_wait(rdram, ctx);"
 func = "func_8018152C_ovl02"
 before_vram = 0x80181824 # overlay 2 (movie player)
 text = "re2_spin_wait(rdram, ctx);"
+
+# Not found by tools/find_spin_loops.py because the loop body is a call:
+# `do func_801806F4(); while (word at 0x801344C4 == 3)`. The word is the
+# movie state, advanced by the scheduler thread on each retrace.
+[[patches.hook]]
+func = "func_8018152C_ovl02"
+before_vram = 0x8018184C # overlay 2 (movie player), end of a movie
+text = "re2_spin_wait(rdram, ctx);"
+
+# --- Diagnostics -------------------------------------------------------------
+
+# The scheduler thread has just received a message from its queue
+# (0x80139F10). The host prints it when run with --trace-sched.
+[[patches.hook]]
+func = "func_8006C0D4"
+before_vram = 0x8006C3F0
+text = "re2_trace_sched_msg(rdram, ctx);"

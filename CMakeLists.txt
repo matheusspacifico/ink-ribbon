@@ -44,6 +44,21 @@ target_compile_options(RecompiledFuncs PRIVATE
     -include "${CMAKE_SOURCE_DIR}/src/include/re2_host.h")
 target_compile_definitions(RecompiledFuncs PRIVATE RE2_TRACE=$<BOOL:${RE2_TRACE}>)
 
+# The recompiled RSP microcode (tools/recompile_rsp.sh).
+file(GLOB RSP_SOURCES CONFIGURE_DEPENDS "${GENERATED}/rsp/*.cpp")
+if(NOT RSP_SOURCES)
+    message(FATAL_ERROR "generated/rsp/ is missing; run tools/recompile_rsp.sh")
+endif()
+add_library(RecompiledRsp STATIC ${RSP_SOURCES})
+target_include_directories(RecompiledRsp PRIVATE ${RECOMP_INCLUDES})
+target_compile_options(RecompiledRsp PRIVATE -O2 -g0 -w
+    # Replaces librecomp's SP DMA with one that knows the row count and skip.
+    -include "${CMAKE_SOURCE_DIR}/src/include/re2_rsp.h")
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+    # librecomp's RSP vector unit uses SSE4.1 intrinsics on x86.
+    target_compile_options(RecompiledRsp PRIVATE -march=nehalem)
+endif()
+
 add_executable(ink-ribbon-headless
     src/main/main_headless.cpp
     src/game/boot.cpp
@@ -59,4 +74,4 @@ target_compile_options(ink-ribbon-headless PRIVATE -Wall -Wextra -Wno-unused-par
 target_link_options(ink-ribbon-headless PRIVATE -rdynamic)
 find_package(Threads REQUIRED)
 target_link_libraries(ink-ribbon-headless PRIVATE
-    RecompiledFuncs librecomp ultramodern Threads::Threads ${CMAKE_DL_LIBS})
+    RecompiledFuncs RecompiledRsp librecomp ultramodern Threads::Threads ${CMAKE_DL_LIBS})

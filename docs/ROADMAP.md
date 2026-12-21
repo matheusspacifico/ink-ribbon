@@ -48,9 +48,10 @@ where debugging is easy. This separates "the recompilation is wrong" from
       (`tools/build_pc.sh`): boots, starts every thread, renders the
       opening screens' display lists into a null renderer at 60 frames per
       second and reaches the intro movie in overlay 2.
-- [ ] Decide and implement the RSP side: MusyX audio and the five custom
-      tasks (recompile with RSPRecomp, HLE, or skip movies for now). The
-      game cannot get past the intro movie without it.
+- [x] The RSP side: MusyX audio and the five custom tasks are recompiled
+      with RSPRecomp (`tools/recompile_rsp.sh`) and run in place of the
+      console's RSP. The headless build plays the intro movie to its end
+      and continues.
 - [ ] RT64 + SDL2: a window, input and audio output (needs SDL2 and Vulkan
       development packages installed).
 - [ ] Stub and patch until the title screen and a new game work.

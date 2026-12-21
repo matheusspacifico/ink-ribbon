@@ -28,18 +28,21 @@ tools/verify_rom.sh    # check the ROM hash
 tools/build_split.sh   # expand ROM, splat split, reassemble, compare (Phase 1 test)
 tools/build_split.sh --no-split   # reassemble the existing asm/ only
 tools/build_host_tools.sh   # build N64Recomp + RSPRecomp into build/N64Recomp/
+                            # (from a copy of the submodule with patches/N64Recomp/ applied)
 tools/find_jtbl_funcs.py    # refresh config/symbol_addrs_jtbl.txt from build/re2.elf
 tools/recompile.sh          # N64Recomp: build/re2.elf -> generated/funcs/ (ignored)
+tools/recompile_rsp.sh      # RSPRecomp: config/rsp/*.toml -> generated/rsp/ (ignored)
 tools/find_missed_funcs.py  # must report 0; lists functions the split merged
 tools/find_spin_loops.py    # must report 0; busy-wait loops without a hook
 tools/build_pc.sh           # desktop build -> build/pc/ink-ribbon-headless
-build/pc/ink-ribbon-headless rom/baserom.us.rev1.z64 --seconds 10 [--mem 8] [--verbose]
+build/pc/ink-ribbon-headless rom/baserom.us.rev1.z64 --seconds 10 [--mem 8] [--verbose] [--trace-sched]
 tools/hello3ds/build.sh   # 3DS smoke test -> build/hello3ds/hello3ds.3dsx
 ```
 
 `build_split.sh` must end with two `ok:` lines after any change to
 `config/splat.yaml`, `config/symbol_addrs*.txt` or `tools/decompress_rom.py`;
-then rerun `tools/recompile.sh`, which must end with one `ok:` line.
+then rerun `tools/recompile.sh` and `tools/recompile_rsp.sh`, which must
+each end with one `ok:` line.
 splat reads the *expanded* image (`build/*.expanded.z64`: cartridge plus
 inflated code at ROM 0x4000000+), not the cartridge; see `docs/ROM_NOTES.md`.
 The desktop build so far is headless (no video, audio or input): it runs the
@@ -72,14 +75,16 @@ to reporting 4 MiB of RDRAM, the configuration the Old 3DS will use.
 
 ## Layout
 
-`config/` recomp and splat configuration · `docs/` documentation ·
+`config/` recomp and splat configuration (`config/rsp/` one RSPRecomp
+config per microcode) · `patches/` patch files for submodules, applied to
+build-time copies · `docs/` documentation ·
 `rom/` user ROM (ignored) · `tools/` scripts · `platform/3ds/` 3DS-side code
 (so far only the SD-card logger) · `logs/` console logs the user copies in
 for analysis (ignored; read `logs/log.txt` when asked about a run) ·
 `lib/` submodules (N64Recomp, N64ModernRuntime; never edited in place) ·
 `src/` host code: `main/` entry points, `game/` hooks and libultra
 replacements, `include/` headers (`re2_host.h` and `trace.h` are compiled
-into the generated code). Ignored outputs: `generated/`, `asm/`, `assets/`, `build/`.
+into the generated code, `re2_rsp.h` into the generated microcode). Ignored outputs: `generated/`, `asm/`, `assets/`, `build/`.
 
 ## Conventions
 
