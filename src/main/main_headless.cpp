@@ -4,7 +4,9 @@
 // microcode) without a window or a GPU, and to show what the game does.
 //
 //   ink-ribbon-headless <rom.z64> [--seconds N] [--mem 4|8] [--verbose]
-//                       [--trace-sched]
+//                       [--trace-sched] [--press SCRIPT]
+//
+// --press feeds controller input from a script; see host.hpp.
 #include <cinttypes>
 #include <cstdio>
 #include <memory>
@@ -62,7 +64,7 @@ void set_frequency(uint32_t freq) {
 
 void poll_input() {}
 bool get_input(int, uint16_t* buttons, float* x, float* y) {
-    *buttons = 0;
+    *buttons = host::scripted_buttons();
     *x = 0.0f;
     *y = 0.0f;
     return true;

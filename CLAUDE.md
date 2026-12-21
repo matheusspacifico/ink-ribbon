@@ -38,6 +38,7 @@ tools/build_pc.sh           # desktop build -> build/pc/ink-ribbon-headless and 
 tools/build_pc.sh --headless-only   # skip RT64; needs no SDL2 or Vulkan
 build/pc/ink-ribbon-headless rom/baserom.us.rev1.z64 --seconds 10 [--mem 8] [--verbose] [--trace-sched]
 build/pc/ink-ribbon rom/baserom.us.rev1.z64 [--seconds N] [--mem 8] [--verbose]   # window (RT64 + SDL2)
+# both take --press "45:down,47:a,..." (scripted controller input; syntax in src/main/host.hpp)
 tools/hello3ds/build.sh   # 3DS smoke test -> build/hello3ds/hello3ds.3dsx
 ```
 

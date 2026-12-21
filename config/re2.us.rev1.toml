@@ -37,13 +37,9 @@ ignored = [
     "rsp_fmv_resize_text",
     "rsp_musyx_text",
     "musyx_asm_inline_data",
-    # Constant tables inside the hand-written MusyX assembly at the end of
+    # A constant table inside the hand-written MusyX assembly at the end of
     # main's text, addressed PC-relatively (see the instruction patches).
     "musyx_asm_table_800B63AC",
-    "musyx_asm_table_800B682C",
-    "musyx_asm_table_800B6844",
-    "musyx_asm_table_800B6854",
-    "musyx_asm_table_800B686C",
     "rsp_fmv_ovl02_text",
     # Unreferenced leftovers next to the entry code that read and write the
     # CP0 Count register.
@@ -74,9 +70,13 @@ stubs = [
     "boot_clear_watch",
 ]
 
-# The hand-written MusyX assembly finds its constant tables with
-# `bltzal $zero, <table>` / `nop`: the branch is never taken, but it still
-# writes the return address, which the code then offsets to reach the table.
+# The hand-written MusyX assembly finds addresses near itself with
+# `bltzal $zero, <somewhere>` / `nop`: the branch is never taken, but it
+# still writes the return address, which the code then offsets. Two of the
+# results point at constant tables (0x800B63AC, 0x800B6468) and four at
+# small subroutines (0x800B682C, 0x800B6844, 0x800B6854, 0x800B686C) that
+# func_800B6788 calls through the pointer; those four are ordinary
+# functions in config/symbol_addrs.txt so that the pointer finds them.
 # N64Recomp emits a never-taken call and leaves $ra alone, so each pair is
 # replaced by `lui $ra` / `ori $ra` loading the same value (branch + 8).
 

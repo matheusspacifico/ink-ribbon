@@ -37,6 +37,14 @@ namespace host {
     void count_display_list();
     void count_screen_update();
 
+    // Buttons held right now by the --press script (N64 button bits), to
+    // be ORed into what the controller reports. The script is a comma
+    // separated list of TIME:BUTTON[+BUTTON...][:FRAMES], with TIME in
+    // seconds of game time (retraces / 60) and FRAMES defaulting to 6, for
+    // example "45:down,46:a,60.5:start:2". Buttons: a b z start up down
+    // left right l r cup cdown cleft cright.
+    uint16_t scripted_buttons();
+
     // recomp::start blocks, so the game is started from another thread once
     // the runtime is up. Call just before recomp::start.
     void start_game_when_ready();

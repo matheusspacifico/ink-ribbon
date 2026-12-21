@@ -129,6 +129,13 @@ a copy of `librecomp/rsp_vu_impl.hpp` in `build/pc/` and puts it first in
 the include path of the recompiled microcode. That patch makes the `LUV`,
 `LHV` and `LFV` vector loads read bytes as unsigned.
 
+`--press SCRIPT` (both executables) feeds controller input from a script:
+a comma-separated list of `TIME:BUTTON[+BUTTON...][:FRAMES]`, with `TIME`
+in seconds of game time (retraces / 60) and `FRAMES` defaulting to 6.
+`--press "45:down,47:a,50:a,53:a,56:a,59:a"` goes from a cold start
+through the title menus into a new game as Leon. Button names are in
+`src/main/host.hpp`.
+
 `RE2_DUMP_TASK=<run>:<directory>` in the environment makes either
 executable write the memory around the address arguments of run number
 `<run>` of each RSP task to files in `<directory>`, for looking at a movie

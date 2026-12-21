@@ -7,7 +7,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <string>
 #include <thread>
+#include <vector>
 
 #include "recomp.h"
 #include "librecomp/overlays.hpp"
@@ -39,6 +41,63 @@ std::atomic<uint64_t> screen_updates{ 0 };
 std::atomic<uint64_t> vi_count{ 0 };
 
 void vi_callback() { ++vi_count; }
+
+struct Press {
+    uint64_t first_vi;
+    uint64_t last_vi;
+    uint16_t buttons;
+};
+std::vector<Press> presses;
+
+uint16_t button_by_name(const std::string& name) {
+    static const struct { const char* name; uint16_t bit; } table[] = {
+        { "a", 0x8000 }, { "b", 0x4000 }, { "z", 0x2000 }, { "start", 0x1000 },
+        { "up", 0x0800 }, { "down", 0x0400 }, { "left", 0x0200 }, { "right", 0x0100 },
+        { "l", 0x0020 }, { "r", 0x0010 },
+        { "cup", 0x0008 }, { "cdown", 0x0004 }, { "cleft", 0x0002 }, { "cright", 0x0001 },
+    };
+    for (const auto& entry : table) {
+        if (name == entry.name) {
+            return entry.bit;
+        }
+    }
+    fprintf(stderr, "--press: unknown button \"%s\"\n", name.c_str());
+    std::exit(2);
+}
+
+void parse_presses(const std::string& script) {
+    size_t pos = 0;
+    while (pos < script.size()) {
+        size_t end = script.find(',', pos);
+        if (end == std::string::npos) {
+            end = script.size();
+        }
+        std::string item = script.substr(pos, end - pos);
+        pos = end + 1;
+        size_t c1 = item.find(':');
+        if (c1 == std::string::npos) {
+            fprintf(stderr, "--press: expected TIME:BUTTON in \"%s\"\n", item.c_str());
+            std::exit(2);
+        }
+        size_t c2 = item.find(':', c1 + 1);
+        double seconds = atof(item.substr(0, c1).c_str());
+        std::string names = item.substr(c1 + 1, c2 == std::string::npos ? std::string::npos : c2 - c1 - 1);
+        uint64_t frames = c2 == std::string::npos ? 6 : strtoull(item.c_str() + c2 + 1, nullptr, 10);
+        Press press{};
+        press.first_vi = (uint64_t)(seconds * 60.0);
+        press.last_vi = press.first_vi + (frames > 0 ? frames - 1 : 0);
+        size_t n = 0;
+        while (n <= names.size()) {
+            size_t plus = names.find('+', n);
+            if (plus == std::string::npos) {
+                plus = names.size();
+            }
+            press.buttons |= button_by_name(names.substr(n, plus - n));
+            n = plus + 1;
+        }
+        presses.push_back(press);
+    }
+}
 
 void message_box(const char* msg) {
     fprintf(stderr, "[runtime] %s\n", msg);
@@ -101,6 +160,9 @@ bool host::parse_args(int argc, char** argv, Options& options) {
         else if (strcmp(argv[i], "--seconds") == 0 && i + 1 < argc) {
             options.seconds = atoi(argv[++i]);
         }
+        else if (strcmp(argv[i], "--press") == 0 && i + 1 < argc) {
+            parse_presses(argv[++i]);
+        }
         else if (strcmp(argv[i], "--mem") == 0 && i + 1 < argc) {
             options.mem_mib = atoi(argv[++i]) == 8 ? 8 : 4;
         }
@@ -109,8 +171,8 @@ bool host::parse_args(int argc, char** argv, Options& options) {
         }
     }
     if (options.rom_path == nullptr) {
-        fprintf(stderr, "usage: %s <rom.z64> [--seconds N] [--mem 4|8] [--verbose] [--trace-sched]\n",
-                argv[0]);
+        fprintf(stderr, "usage: %s <rom.z64> [--seconds N] [--mem 4|8] [--verbose] [--trace-sched]\n"
+                "       [--press TIME:BUTTON[+BUTTON][:FRAMES],...]\n", argv[0]);
         return false;
     }
     return true;
@@ -164,6 +226,17 @@ void host::start_watchdog(const Options& options, void (*extra_report)()) {
         return;
     }
     std::thread{ watchdog, options.seconds, extra_report }.detach();
+}
+
+uint16_t host::scripted_buttons() {
+    uint64_t now = vi_count.load();
+    uint16_t buttons = 0;
+    for (const Press& press : presses) {
+        if (now >= press.first_vi && now <= press.last_vi) {
+            buttons |= press.buttons;
+        }
+    }
+    return buttons;
 }
 
 void host::count_display_list() { ++display_lists; }

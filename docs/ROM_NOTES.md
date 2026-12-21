@@ -459,8 +459,17 @@ MusyX, first-generation task layout.
   (`hle.c`, `try_audio_task_detection`; that source lists this game).
 - A string `N64 RSP mixer V1.1` is at `0x800BA688`.
 - Hand-written MIPS assembly for sample processing sits at the end of main's
-  text (around `0x800B63B4`-`0x800B68C0`); it contains 8 bytes of inline
-  data at `0x800B6468` addressed with a `bltzal` trick.
+  text (around `0x800B62C0`-`0x800B68C0`). It finds addresses near itself
+  with `bltzal $zero` (never taken, but `$ra` is written) followed by an
+  `addiu` from `$ra`. Read from the disassembly:
+  - two of those addresses are data, read with `lb`: 8 bytes at
+    `0x800B63AC` and 8 bytes at `0x800B6468`;
+  - four are code: `0x800B682C`, `0x800B6844`, `0x800B6854` and
+    `0x800B686C` are small subroutines (the first three end by branching
+    into the fourth, which returns). `0x800B6788` receives one of the four
+    in `$t3` and calls it eight times with `jalr`. They are first reached
+    when a new game starts; treating them as data made the PC build stop
+    there with "Failed to find function at 0x800B682C".
 
 ### FMV
 
@@ -539,6 +548,13 @@ and overlay 2's `0x8018152C`):
   hangs here.
 - Thread 2 (`0x8018152C`) reads and decodes the stream and follows the
   state word; it ends in the loop at `0x8018184C` above.
+
+With input (PC build, `--press`): on the title screen Down and A choose
+NEW GAME, then A three more times accepts NORMAL, LEON, a "VIOLENCE"
+level and a "BLOOD COLOR" (the last two are this version's own options).
+The game then shows a prologue of still pictures drawn with display lists
+for about 55 seconds, loads overlay 2 again and plays the character's
+intro movie with the same two RSP tasks.
 
 Timeline of a PC run with no input (headless, 4 MiB): opening screens
 with four display lists per frame until 11 s; overlays 3 and 2 mapped;

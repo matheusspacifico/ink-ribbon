@@ -170,7 +170,7 @@ bool get_input(int controller_num, uint16_t* buttons, float* x, float* y) {
     if (controller_num != 0) {
         return false;
     }
-    *buttons = input_buttons.load();
+    *buttons = input_buttons.load() | host::scripted_buttons();
     *x = input_x.load();
     *y = input_y.load();
     return true;
