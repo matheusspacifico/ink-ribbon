@@ -49,5 +49,10 @@ There is no build yet.
 Built on the work of the N64Recomp, N64ModernRuntime, rt64-3ds, devkitPro and
 splat projects. Links are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## License
+
+The code in this repository is licensed under the [GNU GPL v3.0](LICENSE).
+The license does not extend to the game, which you must supply yourself.
+
 *Resident Evil* is a trademark of Capcom Co., Ltd. This project is not
 affiliated with or endorsed by Capcom or Nintendo.

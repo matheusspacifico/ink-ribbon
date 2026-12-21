@@ -32,10 +32,13 @@ original work and facts about the ROM, never the ROM's contents.**
 ## Third-party code
 
 Record the license of anything vendored or submoduled in
-`docs/ARCHITECTURE.md`. N64ModernRuntime is believed to be GPL-3.0 (verify
-when it is added); if so, binaries linking it are GPL-3.0 and this project's
-license must be compatible. The mupen64plus RSP HLE sources are GPL-2.0+ and
-may be studied, but copy code from them only if the project license allows it.
+`docs/ARCHITECTURE.md`. This project is GPL-3.0 because it links
+N64ModernRuntime, which is GPL-3.0; the other dependencies (N64Recomp,
+rt64-3ds, splat) are MIT and compatible. The mupen64plus RSP HLE sources are
+GPL-2.0-or-later, which is also compatible, but note the origin of anything
+adapted from them.
+
+The GPL covers this project's own code only. It grants no rights to the game.
 
 ## Before every push
 

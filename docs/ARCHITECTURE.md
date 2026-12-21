@@ -25,9 +25,9 @@ ink-ribbon.3dsx / ink-ribbon.cia      ROM data streamed from SD at run time
 
 | Component | Role | Source | License |
 | --- | --- | --- | --- |
-| splat | Split ROM into code/data segments, find function boundaries | <https://github.com/ethteck/splat> | MIT (verify) |
-| N64Recomp | MIPS -> C static recompiler; also recompiles RSP microcode | <https://github.com/N64Recomp/N64Recomp> | verify |
-| N64ModernRuntime | libultra reimplementation, threads, memory, recomp glue | <https://github.com/N64Recomp/N64ModernRuntime> | GPL-3.0 (verify) |
+| splat | Split ROM into code/data segments, find function boundaries | <https://github.com/ethteck/splat> | MIT |
+| N64Recomp | MIPS -> C static recompiler; also recompiles RSP microcode | <https://github.com/N64Recomp/N64Recomp> | MIT |
+| N64ModernRuntime | libultra reimplementation, threads, memory, recomp glue | <https://github.com/N64Recomp/N64ModernRuntime> | GPL-3.0 |
 | rt64-3ds | citro3d display-list renderer (F3DEX/F3DEX2), 3DS entry point, audio, input, ROM streaming, patch series for the two projects above | <https://github.com/oneup03/rt64-3ds> | MIT |
 | libctru / citro3d | 3DS system and GPU libraries | devkitPro | zlib |
 

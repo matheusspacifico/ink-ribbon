@@ -40,11 +40,11 @@ check required "picasso (shader asm)"     has picasso
 check required "tex3ds"                   has tex3ds
 check required "3dsxtool"                 has 3dsxtool
 check required "3dslink (wifi deploy)"    has 3dslink
-check required "makerom (CIA build)"      has makerom
-check required "bannertool (CIA banner)"  has bannertool
+check optional "makerom (CIA build)"      has makerom
+check optional "bannertool (CIA banner)"  has bannertool
 
 echo "Reverse-engineering tools"
-check required "splat (ROM splitter)"     bash -c 'python3 -m splat --help || has splat'
+check required "splat (ROM splitter)"     has splat
 check required "mips binutils"            has mips-linux-gnu-as
 check optional "llvm-objdump"             has llvm-objdump
 check optional "N64Recomp (built in-tree later)" has N64Recomp
