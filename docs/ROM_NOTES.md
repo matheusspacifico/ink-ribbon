@@ -135,12 +135,38 @@ For recompilation each of these overlays is therefore two fixed-address
 sections, and the bytes that differ between the pair mark every relocation
 site in them.
 
-### Overlay descriptors in main
+### The loaders
 
-A table at `0x8010B2E0` in main has 8-byte records whose first byte is an
-overlay table index and whose second word is an entry function; the loaders
-at `0x8004CC5C`, `0x8004CCA8` and `0x8004CD08` index it, load the overlay and
-call or register that function. Not fully mapped yet.
+Read from the disassembly; names are ours (`config/symbol_addrs.txt`).
+
+- `inflate_from_rom` (`0x800045DC`, boot): arguments are a context, a
+  cartridge address, a destination and the stored size. Every inflation in
+  the game goes through it. It has four callers (every `jal` to it was
+  listed): the boot loader for main, `overlay_inflate`, `overlay_inflate_to`
+  and the data-file loader at `0x80004CFC`.
+- `overlay_inflate` (`0x8004CBF4`, main): takes a pointer to an overlay
+  table entry and inflates it to the entry's own start address. Returns 0
+  without doing anything if the stored size is 0.
+- `overlay_inflate_to` (`0x800327EC`, main): takes two entries and inflates
+  the first one's data to the *second* one's start address. If the first
+  entry's stored size equals its memory size it reads it uncompressed
+  instead (no entry is like that in this ROM).
+- `slot_overlay_load` (`0x8003287C`, main): takes a module number (16 and
+  up), maps it to an overlay table index through a byte table, picks slot A
+  or slot B from two in-use flags, and calls `overlay_inflate_to` with the
+  overlay's own entry (slot A) or with its patch-list entry (slot B), then
+  applies the patch list as described above.
+- Three small loaders index an 8-byte descriptor table at `0x8010B2E0`
+  (first byte: overlay table index; second word: an entry function), call
+  `overlay_inflate`, and then either call the entry function
+  (`0x8004CC5C`), store it in a task slot (`0x8004CCA8`) or pass it to
+  `0x8004CE40` (`0x8004CD08`). The table has nine records, for overlay
+  table indices 2, 3, 4, 10, 5, 8, 7, 6, 9 in that order (read from the
+  inflated main at `0x8010B2E0`). So this is how the slot C overlays,
+  overlay 3 and overlay 7 are loaded. Indices 6, 8 and 9 are the empty
+  table entries: nothing is inflated and their entry functions
+  (`0x800995FC`, `0x8009C370`, `0x8008B794`) are in main, i.e. those three
+  modules were linked into main in this build.
 
 ## TLB
 

@@ -1,0 +1,194 @@
+# Recompilation design
+
+How this game's code maps onto N64Recomp and N64ModernRuntime. Written
+before the host code in `src/`; where an implementation differs, this file
+is wrong and must be fixed. The facts about the ROM used here are in
+`docs/ROM_NOTES.md`; the facts about the recompiler and runtime were read
+from the source of the pinned submodules (files named in each section), not
+from their READMEs.
+
+## 1. What a "section" is for us
+
+N64Recomp's unit is the ELF section. For each executable section it emits a
+`SectionTableEntry { rom_addr, ram_addr, size, funcs[] }`
+(`generated/funcs/recomp_overlays.inl`), and librecomp keeps a map from RAM
+address to host function that is filled when a section is "loaded" and
+emptied when it is "unloaded" (`librecomp/src/overlays.cpp`).
+
+`build/re2.elf` already has the right shape: one section per segment of
+`config/splat.yaml`, each linked at its real address, with text and data
+together.
+
+| Sections | Count | Address | Loaded |
+| --- | --- | --- | --- |
+| `.boot` | 1 | `0x80000480` | always (runtime start) |
+| `.main` | 1 | `0x80018A80` | once, when the boot loader inflates it |
+| `.ovl03` | 1 | `0x8015B030` | when the game inflates it; never replaced |
+| `.ovl02/04/05/10` | 4 | `0x8017B410` (slot C) | one at a time |
+| `.ovl07` | 1 | `0x8016E880` (slot B) | shares slot B with the copies below |
+| `.ovl11`-`.ovl38` | 28 | `0x80161CF0` (slot A) | one at a time |
+| `.ovl11_b`-`.ovl38_b` | 28 | `0x8016E880` (slot B) | one at a time |
+
+`rom_addr` of a section is its offset in the **expanded image**
+(`0x4000000` and up for everything except boot). The runtime only uses it
+as a key to tell sections apart. The executable reads the user's original
+64 MiB cartridge image at run time; the expanded image is a build-time
+input for splat and N64Recomp and nothing at run time reads from it. So
+nothing in this design needs the expanded layout to change.
+
+No section is marked relocatable. All 63 are fixed-address sections, some of
+which share an address range.
+
+## 2. How calls resolve
+
+From `resolve_jal` in `N64Recomp/src/recompilation.cpp`:
+
+- A `jal` to an address inside the caller's own section is a direct C call.
+- A `jal` to an address where exactly one non-relocatable function exists
+  in another section is a direct C call. This covers every call into boot,
+  main and overlay 3, which is most calls in the game.
+- A `jal` to an address where several sections have a function (the slot
+  addresses) becomes `LOOKUP_FUNC(addr)`: a run-time lookup in the loaded
+  function map.
+- `jalr` (function pointers) is always `LOOKUP_FUNC`.
+
+So correctness of cross-overlay calls depends only on the function map
+holding the functions of whatever is really in each slot. One caveat to
+keep in mind: if only one overlay happens to have a function at a given
+slot address, calls to it are direct and do not check that this overlay is
+the one loaded. On the N64 such a call with a different overlay loaded
+would land in the middle of unrelated code, so the game cannot be relying
+on it.
+
+## 3. Hooking the game's loader
+
+The runtime's own mechanism (`load_overlays(rom, ram, size)` called from
+its `osPiStartDma` path) does not fire here, because code never arrives by
+a plain ROM copy: it is inflated.
+
+Every inflation of code goes through one function in the boot segment,
+`0x800045DC` (`inflate_from_rom` in `config/symbol_addrs.txt`), called as
+`(ctx, cartridge address, destination, stored size)`. Its four callers
+(found by listing every `jal` to it):
+
+| Caller | Purpose |
+| --- | --- |
+| `0x8000064C` in `boot_load_main_segment` | main, entry 1 |
+| `0x8004CC30` in `overlay_inflate` | an overlay at its own start address |
+| `0x80032838` in `0x800327EC` | an overlay at the start address of a *second* entry: itself for slot A, or its patch-list entry (39-66) for slot B |
+| `0x80004E8C` in `0x80004CFC` | zlib-packed data files; not code |
+
+One hook at the start of `inflate_from_rom` therefore sees every code load.
+It is a `[[patches.hook]]` in `config/re2.us.rev1.toml` that calls a host
+function in `src/`, which:
+
+1. Looks the cartridge address up in the game's overlay table (read from
+   RDRAM at `0x80012150`). No match means a data file: do nothing.
+2. Chooses the section. If the destination is the entry's own start
+   address, it is entry `N`'s section. Otherwise the destination must be
+   the start of entry `N + 28`, and the section is `ovlN_b`. Anything else
+   is a fatal error with the three values printed.
+3. Unloads every section it previously loaded that overlaps the
+   destination range, then loads the chosen one.
+
+The hook runs before the bytes are inflated. That is fine: the function map
+is only consulted when code in the slot is called, which cannot happen
+until the load returns.
+
+The game still inflates the image into RDRAM and applies the slot B byte
+patches itself. That is required, not waste: the image carries the
+overlay's data, and the patched pointers in that data are what
+`LOOKUP_FUNC` receives.
+
+**Identifying sections at run time.** Overlay table index 1-38 is the
+native section; 39-66 is the `_b` copy of index minus 28.
+`tools/recompile.sh` writes `generated/overlay_map.inl` from
+`build/expanded_map.tsv` (index, expanded offset, address, size), and the
+host code matches those offsets against the section table.
+
+**Why not `load_overlays`/`unload_overlays`.** `unload_overlays(ram, size)`
+treats a section as overlapping when `ram + size >= section start`
+(inclusive) and aborts if the range does not cover that whole section. Our
+slots are exactly adjacent, so unloading slot A would trip over whatever is
+in slot B. librecomp also exports `load_overlay_by_id` and
+`unload_overlay_by_id`, which act on one section-table index through a
+table the game project registers; the host code builds that table itself
+(overlay table index to section) and keeps its own record of what is loaded
+where. No change to the submodule is needed.
+
+## 4. The slot B copies: two sections now, one later if memory demands
+
+Each of overlays 11-38 is recompiled twice, once per address. The second
+copies add 544 KiB of N64 image to the 1.83 MiB of code and data that is
+recompiled otherwise.
+
+The alternative is one relocatable section per overlay, with relocation
+entries derived from the game's own patch lists (each patched word is a
+`jal`, a pointer, or a `lui`/`addiu` half; see ROM_NOTES). N64Recomp can
+take relocations from a symbols file. That halves the host code for these
+overlays at the cost of a lookup or an add on every relocated instruction,
+and it needs the patch lists turned into typed relocations, which is real
+work with its own ways to be wrong.
+
+Decision for Phase 2: two fixed sections. It is the form the Phase 1
+rebuild already proves byte-exact, and the PC has the memory. The
+relocatable form is a Phase 5 option if recompiled code size is a problem
+on the Old 3DS; measure first.
+
+## 5. RSP microcode
+
+- **Never recompiled as CPU code.** The seven blobs are `textbin` in
+  `config/splat.yaml`, named in `config/symbol_addrs.txt`, and listed under
+  `ignored` in the recompiler config (two of the names are ignored by
+  N64Recomp itself). `tools/recompile.sh` fails if any of them, or any
+  function the recompiler had to guess, appears in the output.
+- **At run time** ultramodern routes a task by its type
+  (`ultramodern/src/events.cpp`): type 1 goes to the renderer as a display
+  list; anything else goes to the game project's `get_rsp_microcode`
+  callback, which returns a function for the task or fails.
+  - Graphics (F3DEX2.Rej, S2DEX2): type 1, handled by RT64.
+  - Audio (MusyX): type 2, reaches the callback.
+  - FMV: the five tasks are **type 1 with flags 4**, so the runtime would
+    hand them to the renderer as display lists. They have to be caught in
+    the game's own submit code (`0x8009EA48`-`0x8009F278`) before
+    `osSpTaskStartGo`.
+
+**Open, to be decided by the project owner, not here:** whether MusyX audio
+and the five FMV tasks are recompiled with RSPRecomp or implemented as HLE
+(three of the FMV tasks and MusyX v1 have HLE in mupen64plus-rsp-hle; two
+FMV tasks have none), and whether FMVs are skipped as a first step. Until
+then the host code reports such a task and completes it without running
+anything, which keeps the game's scheduler moving but produces no sound and
+no video frames.
+
+## 6. libultra
+
+The boot segment's libultra is replaced function by function, by name:
+N64Recomp does not recompile any function whose name is in its built-in
+list (`N64Recomp/src/symbol_lists.cpp`) and calls `<name>_recomp` instead,
+which librecomp implements for the common ones. Three cases follow from
+that, and each named function falls into one:
+
+1. Implemented by librecomp (`osRecvMesg`, `osCreateThread`,
+   `osViSwapBuffer`, ...): nothing to do.
+2. Ignored by N64Recomp but with no implementation in librecomp, and called
+   by game code (for example `osPiRawStartDma`, used by the boot loader to
+   read main): implemented in `src/`.
+3. Only ever called by other libultra functions that are themselves
+   replaced (`__osEnqueueThread`, `__osSiRawStartDma`, ...): never
+   referenced, nothing to do.
+
+libultra functions that are plain computation and not on N64Recomp's list
+(`bcopy`, `bzero`, `sprintf`, the matrix helpers) are recompiled like game
+code.
+
+The list for case 2 is whatever the linker reports as undefined; it is
+recorded in `src/` next to each implementation.
+
+## 7. Order of bring-up
+
+1. Headless executable: runtime, recompiled code, hooks, a renderer and
+   audio back end that do nothing. Proves boot, main load, overlay mapping
+   and threading, and shows how far the game runs.
+2. RT64 and SDL2 for video, input and audio output.
+3. The RSP decisions in section 5.

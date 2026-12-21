@@ -4,6 +4,8 @@ Static recompilation of Resident Evil 2 (N64, USA Rev 1) for the Nintendo 3DS.
 Primary target is the **Old 3DS** (ARM11 268 MHz, 64-80 MB). Public repository.
 
 Read before working: `docs/ARCHITECTURE.md` (stack and hardware limits),
+`docs/RECOMP_DESIGN.md` (how overlays, RSP tasks and libultra map onto the
+recompiler and runtime),
 `docs/ROADMAP.md` (current phase and exit tests), `docs/LEGAL.md`.
 
 ## Hard rules
