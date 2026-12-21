@@ -7,7 +7,7 @@ previous one's exit test passes.
 
 - [x] Repository structure, documentation, legal boundaries
 - [x] Environment check script, ROM verification
-- [ ] Install missing tools (`tools/check_env.sh` passes)
+- [x] Install missing tools (`tools/check_env.sh` passes)
 - [x] License: GPL-3.0 (required by linking N64ModernRuntime)
 - [ ] Build and run a libctru hello-world on the real Old 3DS via `3dslink`
 
