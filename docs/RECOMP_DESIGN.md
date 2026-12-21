@@ -354,8 +354,8 @@ on the PC the hooks are enough so far.
 
 1. Headless executable: runtime, recompiled code, hooks, a renderer and
    audio back end that do nothing. **Done.** It proves boot, main load,
-   overlay mapping (entries 1, 3 and 2 so far) and threading, and runs the
-   game to the intro movie.
+   overlay mapping (entries 1, 3, 2, 10 and the slot B copy 39 so far)
+   and threading.
 2. RSP microcode (section 5). **Done.** The headless build plays the
    intro movie through and carries on into what follows it.
 3. RT64 and SDL2 for video, input and audio output. **Done**

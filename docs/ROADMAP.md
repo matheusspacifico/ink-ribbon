@@ -57,9 +57,19 @@ where debugging is easy. This separates "the recompilation is wrong" from
       title screen are drawn correctly. Only tested on a software Vulkan
       device (llvmpipe) so far; sound has been checked by sample values,
       not by ear.
-- [ ] Stub and patch until the title screen and a new game work.
+- [x] Stub and patch until the title screen and a new game work. From a
+      cold start with scripted input (`--press`, see TOOLCHAIN) the PC
+      build goes through the opening screens, the intro movie, the title
+      menus, the prologue, Leon's intro movie and into the first room,
+      where the game runs until the player dies and returns to the title.
 
 Exit test: reach the title screen and start a new game on PC.
+
+Status: passes, with three things still to be checked by a person at the
+machine, because this was driven by script and judged from screenshots on
+a software Vulkan device (llvmpipe): that it looks and runs right on a
+real GPU, that the sound is right (so far only "not silent"), and that
+keyboard and controller input feel right in play.
 
 ## Phase 3 - First boot on 3DS
 

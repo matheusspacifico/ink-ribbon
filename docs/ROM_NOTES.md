@@ -554,7 +554,16 @@ NEW GAME, then A three more times accepts NORMAL, LEON, a "VIOLENCE"
 level and a "BLOOD COLOR" (the last two are this version's own options).
 The game then shows a prologue of still pictures drawn with display lists
 for about 55 seconds, loads overlay 2 again and plays the character's
-intro movie with the same two RSP tasks.
+intro movie with the same two RSP tasks, in two parts (overlay 2 is
+inflated again between them), about 235 seconds in all. After it the
+game inflates overlay 11 to slot B (`0x8016E880`, overlay table entry 39:
+the first use of a second-address copy), then overlay 10 to slot C
+(`0x8017B410`), restarts threads 5 and 4, and the first room is playable:
+pre-rendered street background, Leon and zombies as 3D models, two
+display lists per frame at first and four once the room is running. With
+no further input the zombies kill the player, "YOU DIED" is shown and the
+game returns to the title screen. Seen in the windowed build; the
+headless build maps the same overlays at the same times.
 
 Timeline of a PC run with no input (headless, 4 MiB): opening screens
 with four display lists per frame until 11 s; overlays 3 and 2 mapped;
