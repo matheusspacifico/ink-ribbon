@@ -25,6 +25,7 @@ tools/check_env.sh     # which tools are installed / missing
 tools/verify_rom.sh    # check the ROM hash
 tools/build_split.sh   # expand ROM, splat split, reassemble, compare (Phase 1 test)
 tools/build_split.sh --no-split   # reassemble the existing asm/ only
+tools/build_host_tools.sh   # build N64Recomp + RSPRecomp into build/N64Recomp/
 tools/hello3ds/build.sh   # 3DS smoke test -> build/hello3ds/hello3ds.3dsx
 ```
 
@@ -61,7 +62,8 @@ No game build exists yet. When one is added, document the commands here.
 `rom/` user ROM (ignored) · `tools/` scripts · `platform/3ds/` 3DS-side code
 (so far only the SD-card logger) · `logs/` console logs the user copies in
 for analysis (ignored; read `logs/log.txt` when asked about a run) ·
-planned: `src/`, `lib/` (submodules). Ignored outputs: `generated/`, `asm/`, `assets/`, `build/`.
+`lib/` submodules (N64Recomp, N64ModernRuntime; never edited in place) ·
+planned: `src/`. Ignored outputs: `generated/`, `asm/`, `assets/`, `build/`.
 
 ## Conventions
 

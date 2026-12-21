@@ -46,10 +46,18 @@ gets from the Homebrew Launcher.
 uv tool install 'splat64[mips]'      # or: pipx install 'splat64[mips]'
 ```
 
-## N64Recomp
+## N64Recomp and N64ModernRuntime
 
-Built from source as a host tool once it is added as a submodule (Phase 2).
-It needs CMake 3.20+ and a C++20 compiler, both already covered above.
+Both are git submodules under `lib/`. After cloning:
+
+```sh
+git submodule update --init --recursive
+tools/build_host_tools.sh      # -> build/N64Recomp/{N64Recomp,RSPRecomp}
+```
+
+N64Recomp needs CMake 3.20+ and a C++20 compiler, both covered above. The
+submodules are pinned; nothing inside them is edited (changes, when needed,
+are kept as patch files).
 
 ## Testing
 

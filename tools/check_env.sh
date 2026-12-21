@@ -47,7 +47,7 @@ echo "Reverse-engineering tools"
 check required "splat (ROM splitter)"     has splat
 check required "mips binutils"            has mips-linux-gnu-as
 check optional "llvm-objdump"             has llvm-objdump
-check optional "N64Recomp (built in-tree later)" has N64Recomp
+check optional "N64Recomp (tools/build_host_tools.sh)" test -x build/N64Recomp/N64Recomp
 
 echo "Testing"
 check optional "Azahar 3DS emulator"      bash -c 'has azahar || has azahar.exe'
