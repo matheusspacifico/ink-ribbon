@@ -1,0 +1,49 @@
+--- a/RSPRecomp/src/rsp_recomp.cpp
++++ b/RSPRecomp/src/rsp_recomp.cpp
+@@ -528,9 +528,31 @@
+             print_branch_condition("if (RSP_SIGNED({}{}) < 0)", ctx_gpr_prefix(rs), rs);
+             print_branch("goto L_{:04X}", branch_target);
+             break;
++        case InstrId::rsp_bgezal:
++        case InstrId::rsp_bltzal:
++            // The link register is written whether or not the branch is taken.
++            if (rs == 31) {
++                fmt::print(stderr, "Unhandled {} on $ra at 0x{:04X}\n", instr.getOpcodeName(), instr_vram);
++                throw std::runtime_error("Unhandled conditional call on $ra");
++            }
++            print_line("{}{} = 0x{:04X}", ctx_gpr_prefix(31), 31, instr_vram + 2 * instr_size);
++            print_indent();
++            print_branch_condition("if (RSP_SIGNED({}{}) {} 0)", ctx_gpr_prefix(rs), rs, instr_id == InstrId::rsp_bgezal ? ">=" : "<");
++            print_branch("goto L_{:04X}", branch_target);
++            break;
+         case InstrId::rsp_break:
+             print_line("return RspExitReason::Broke", instr_vram);
+             break;
++        case InstrId::rsp_cfc2:
++            if (rt == 0) {
++                fmt::print(output_file, "\n");
++                break;
++            }
++            print_line("rsp.CFC2({}{}, {})", ctx_gpr_prefix(rt), rt, rd);
++            break;
++        case InstrId::rsp_ctc2:
++            print_line("rsp.CTC2({}{}, {})", ctx_gpr_prefix(rt), rt, rd);
++            break;
+         case InstrId::rsp_mfc0:
+             print_line("{}{} = {}", ctx_gpr_prefix(rt), rt, expected_c0_reg_value(rd));
+             break;
+@@ -553,9 +575,11 @@
+                 break;
+             }
+         default:
+-            fmt::print(stderr, "Unhandled instruction: {}\n", instr.getOpcodeName());
+-            assert(false);
+-            return false;
++            // A release build has no asserts and the callers ignore the
++            // return value, so stop here instead of writing a function with
++            // an instruction missing.
++            fmt::print(stderr, "Unhandled instruction: {} at 0x{:04X}\n", instr.getOpcodeName(), instr_vram);
++            throw std::runtime_error("Unhandled instruction");
+         }
+     }
+ 

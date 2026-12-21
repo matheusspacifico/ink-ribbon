@@ -56,20 +56,30 @@ tools/build_host_tools.sh      # -> build/N64Recomp/{N64Recomp,RSPRecomp}
 ```
 
 N64Recomp needs CMake 3.20+ and a C++20 compiler, both covered above. The
-submodules are pinned; nothing inside them is edited (changes, when needed,
-are kept as patch files).
+submodules are pinned and nothing inside them is edited. Changes are kept
+as patch files: `tools/build_host_tools.sh` copies `lib/N64Recomp` to
+`build/N64Recomp-src/` with `rsync`, applies `patches/N64Recomp/*.patch`
+to the copy with `patch`, and builds from the copy. The one patch so far
+teaches RSPRecomp `bgezal`, `bltzal`, `cfc2` and `ctc2` and makes an
+unknown instruction an error. Patch files are stored with `-text` in
+`.gitattributes` because the patched source has CRLF line endings.
 
 ## Recompiling the game code
 
 ```sh
 tools/build_split.sh    # ROM -> build/re2.elf (must print two ok: lines)
 tools/recompile.sh      # build/re2.elf -> generated/funcs/*.c
+tools/recompile_rsp.sh  # expanded image -> generated/rsp/*.cpp
 ```
 
 `tools/recompile.sh` runs N64Recomp with `config/re2.us.rev1.toml` and
 fails if any RSP microcode blob was translated as CPU code or if the
 recompiler had to guess a function boundary. After changing how functions
 are split, run `tools/find_jtbl_funcs.py` and both scripts again.
+
+`tools/recompile_rsp.sh` runs RSPRecomp once per `config/rsp/*.toml`
+(MusyX and the five movie/image tasks) and fails if the tool prints
+anything or a result does not contain exactly one `break`.
 
 ## Desktop build (Phase 2)
 
@@ -85,7 +95,9 @@ recompiled game code and must not be distributed. It copies the ROM into
 Options: `--seconds N` stops after N seconds and prints a summary, the
 last recompiled functions entered and each game thread's host stack;
 `--mem 8` reports an Expansion Pak (default is 4 MiB); `--verbose` logs
-every display list and overlay change. `-DRE2_TRACE=OFF` (passed through
+every display list, overlay change and the first runs of each RSP
+microcode; `--trace-sched` logs every message the game's scheduler thread
+receives and every RSP task it starts, with a millisecond time. `-DRE2_TRACE=OFF` (passed through
 `tools/build_pc.sh`) removes the per-function trace hook.
 
 A windowed build with RT64 will additionally need SDL2 and Vulkan

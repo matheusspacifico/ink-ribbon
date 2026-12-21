@@ -1,0 +1,11 @@
+# RSPRecomp configuration: movie task "decode video frame" (overlay 2).
+# Text at 0x80184470, ROM 0x412E030 in the expanded image
+# (docs/ROM_NOTES.md, "RSP microcode"). rspboot copies the text to IMEM
+# 0x1080 and jumps there. Run through tools/recompile_rsp.sh; the output is
+# derived from the ROM and is never committed.
+text_offset = 0x412E030
+text_size = 0x370
+text_address = 0x04001080
+rom_file_path = "../../build/baserom.us.rev1.expanded.z64"
+output_file_path = "../../generated/rsp/rsp_fmv_decode_frame.cpp"
+output_function_name = "rsp_fmv_decode_frame"

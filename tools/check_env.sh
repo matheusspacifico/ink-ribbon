@@ -27,6 +27,8 @@ check required "C++20 host compiler"      has g++
 check required "clang with MIPS target"   bash -c 'clang --print-targets | grep -q mips'
 check required "ld.lld"                   has ld.lld
 check required "python3"                  has python3
+check required "rsync"                    has rsync
+check required "patch"                    has patch
 check optional "ccache"                   has ccache
 
 echo "3DS toolchain (devkitPro)"

@@ -1,2 +1,4 @@
 * text=auto eol=lf
 *.sh text eol=lf
+# Patches for CRLF sources must keep their line endings byte for byte.
+*.patch -text
