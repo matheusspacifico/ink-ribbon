@@ -39,9 +39,21 @@ Get the game running on desktop first, with stock N64ModernRuntime and RT64,
 where debugging is easy. This separates "the recompilation is wrong" from
 "the 3DS port is wrong".
 
-- Build an ELF with symbols from the split; write `config/re2.us.rev1.toml`.
-- Recompile RSP microcode, or select HLE implementations.
-- Stub and patch until it boots.
+- [x] Build an ELF with symbols from the split; write
+      `config/re2.us.rev1.toml`. All of boot, main and the 62 overlay
+      sections recompile (`tools/recompile.sh`).
+- [x] Map the game's overlays onto recompiler sections
+      (`docs/RECOMP_DESIGN.md`) and hook its loader.
+- [x] Headless desktop executable on stock N64ModernRuntime
+      (`tools/build_pc.sh`): boots, starts every thread, renders the
+      opening screens' display lists into a null renderer at 60 frames per
+      second and reaches the intro movie in overlay 2.
+- [ ] Decide and implement the RSP side: MusyX audio and the five custom
+      tasks (recompile with RSPRecomp, HLE, or skip movies for now). The
+      game cannot get past the intro movie without it.
+- [ ] RT64 + SDL2: a window, input and audio output (needs SDL2 and Vulkan
+      development packages installed).
+- [ ] Stub and patch until the title screen and a new game work.
 
 Exit test: reach the title screen and start a new game on PC.
 

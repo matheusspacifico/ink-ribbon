@@ -20,6 +20,9 @@ void re2_hook_inflate(uint8_t* rdram, void* ctx);
 /* boot_load_main_segment's raw cartridge read of the compressed main. */
 void re2_hook_boot_rom_read(uint8_t* rdram, void* ctx);
 
+/* Called at the top of each busy-wait loop (see the recompiler config). */
+void re2_spin_wait(uint8_t* rdram, void* ctx);
+
 /* Host versions of four libultra thread functions (src/game/os.cpp). They
  * are "ignored" in the recompiler config, so the game calls them with the
  * recompiled-function signature and MIPS argument registers. */

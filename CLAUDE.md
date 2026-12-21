@@ -31,6 +31,7 @@ tools/build_host_tools.sh   # build N64Recomp + RSPRecomp into build/N64Recomp/
 tools/find_jtbl_funcs.py    # refresh config/symbol_addrs_jtbl.txt from build/re2.elf
 tools/recompile.sh          # N64Recomp: build/re2.elf -> generated/funcs/ (ignored)
 tools/find_missed_funcs.py  # must report 0; lists functions the split merged
+tools/find_spin_loops.py    # must report 0; busy-wait loops without a hook
 tools/build_pc.sh           # desktop build -> build/pc/ink-ribbon-headless
 build/pc/ink-ribbon-headless rom/baserom.us.rev1.z64 --seconds 10 [--mem 8] [--verbose]
 tools/hello3ds/build.sh   # 3DS smoke test -> build/hello3ds/hello3ds.3dsx
@@ -42,8 +43,10 @@ then rerun `tools/recompile.sh`, which must end with one `ok:` line.
 splat reads the *expanded* image (`build/*.expanded.z64`: cartridge plus
 inflated code at ROM 0x4000000+), not the cartridge; see `docs/ROM_NOTES.md`.
 The desktop build so far is headless (no video, audio or input): it runs the
-recompiled game on the stock runtime and prints what the game does, and on
-any crash the most recent recompiled functions per game thread. It defaults
+recompiled game on the stock runtime and prints what the game does. When it
+stops (crash or `--seconds` limit) it prints the most recent recompiled
+functions and the host stack of every game thread: a thread shown inside
+`osRecvMesg` is blocked, one shown inside recompiled code is spinning. It defaults
 to reporting 4 MiB of RDRAM, the configuration the Old 3DS will use.
 
 ## How to work in this repo

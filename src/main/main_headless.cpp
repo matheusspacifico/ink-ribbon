@@ -135,7 +135,9 @@ void watchdog(int seconds) {
         }
     }
     printf("[host] time limit reached\n");
+    fflush(stdout);
     re2::print_trace();
+    re2::print_thread_stacks();
     fflush(nullptr);
     std::_Exit(0);
 }

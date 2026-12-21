@@ -142,6 +142,18 @@ extern "C" void re2_osYieldThread(uint8_t* rdram, void* ctx) {
     ultramodern::run_next_thread_and_wait(rdram);
 }
 
+// Busy-wait loops (hooked in config/re2.us.rev1.toml): wait up to a
+// millisecond for an event from the host side, deliver it, and let any
+// thread that now outranks the caller run. Threads of lower or equal
+// priority do not get a turn, the same as on the N64, where only an
+// interrupt could take the CPU away from such a loop.
+extern "C" void yield_self_1ms(uint8_t* rdram);    // ultramodern, scheduling.cpp
+
+extern "C" void re2_spin_wait(uint8_t* rdram, void* ctx) {
+    (void)ctx;
+    yield_self_1ms(rdram);
+}
+
 // The game's first thread (0x8004D190) sets things up, starts the other
 // threads and then calls an endless loop at 0x80000518: it is the idle
 // thread. On the host it must sleep instead, and it is also where events

@@ -82,7 +82,8 @@ Needs only what is listed under Host tools. The executable contains
 recompiled game code and must not be distributed. It copies the ROM into
 `build/pc/userdata/` (the runtime's own store) on first run.
 
-Options: `--seconds N` stops after N seconds and prints a summary;
+Options: `--seconds N` stops after N seconds and prints a summary, the
+last recompiled functions entered and each game thread's host stack;
 `--mem 8` reports an Expansion Pak (default is 4 MiB); `--verbose` logs
 every display list and overlay change. `-DRE2_TRACE=OFF` (passed through
 `tools/build_pc.sh`) removes the per-function trace hook.

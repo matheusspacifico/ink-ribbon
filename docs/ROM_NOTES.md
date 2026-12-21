@@ -104,17 +104,54 @@ Logged from the PC build (thread id, initial priority, entry):
 | 9 | 60 | `0x80088668` | created by thread 7; a loop that never returns |
 | 1 | 40 | `0x8006C0D4` | created by thread 7; creates 2, 3, 4, 5 and 8 and changes their priorities |
 | 8 | 50 | `0x800880D0` | |
-| 2 | 30 | `0x800282E8` | re-created thread 4 with entry `0x80026610`; submits the display lists |
+| 2 | 30 | `0x800282E8` | main game loop; re-creates thread 4 with entry `0x80026610`; runs the movie player in overlay 2 |
 | 3 | 20 | `0x8006BAF4` | loop around `osRecvMesg` |
 | 4, 5 | 31 | `0x8006BEB4` at first | |
 | 0 | 122 | `0x800A2560` | created by thread 4 after the audio rate is set to 22050 Hz; MusyX |
 
 Threads 1 and 3 call `osStartThread(3)` followed by
 `osSetThreadPri(3, 30)`, `osSetThreadPri(2, 20)`, `osSetThreadPri(4, 21)`,
-`osSetThreadPri(5, 21)`: the game switches between its loops by swapping
-thread priorities, and it calls `osStartThread` on threads that are already
-started, including the caller. Both are legal in libultra and matter to
-any runtime that replaces it.
+`osSetThreadPri(5, 21)` (function `0x8006B8A0`): the game switches between
+its loops by swapping thread priorities, and it calls `osStartThread` on
+threads that are already started, including the caller. Both are legal in
+libultra and matter to any runtime that replaces it.
+
+### The scheduler (thread 1)
+
+Read from `0x8006C0D4`-`0x8006CB94` and `0x8006CB94` (set-up), and checked
+against a log of the message traffic on the PC build.
+
+- One queue, `0x80139F10`, receives everything. Registered on it:
+  `OS_EVENT_SP` as message 1, `OS_EVENT_DP` as 2, `OS_EVENT_AI` as 10,
+  `OS_EVENT_PRENMI` as 8, the VI retrace (`osViSetEvent`, every retrace) as
+  3, and a timer (`osSetTimer`) as 15. Thread 8 posts 4 and thread 1 itself
+  posts 0. The loop at `0x8006C3DC` dispatches messages 0-15 through a jump
+  table at `0x800B94C8`; 7 and 9-14 are ignored, so the AI event does
+  nothing here. MusyX later registers `OS_EVENT_AI` on its own queue
+  (`0x80143E60`), replacing the first registration.
+- `0x8006B6B4` starts RSP tasks (`osSpTaskLoad` + `osSpTaskStartGo`) from
+  three places, inside an `__osDisableInt` / `__osRestoreInt` pair, and
+  updates its state bytes at `0x80112968` *after* starting the task. It
+  handles task yielding with `osSpTaskYielded`.
+- Clients ask for a task with `0x8006C044(task, flag)` and wait either on a
+  per-client queue (`0x80139F30`, `0x80139F50`, `0x80139F70`, `0x80139F90`,
+  `0x80139FB0`, `0x8013A100`) or by polling a flag.
+
+### Busy-wait loops
+
+Nine loops poll a memory location with no call inside, waiting for a
+higher-priority thread to change it (found with
+`tools/find_spin_loops.py`, which looks for short backward branches around
+a load from a fixed address):
+
+| Loop | Where | Waits for |
+| --- | --- | --- |
+| `0x8009F29C`, `0x8009F66C` | main, `0x8009EF50` and `0x8009F60C` | flag at `0x801344F4`, set to 2 before queueing the "resize" RSP task |
+| `0x800A51AC`, `0x800A5244`, `0x800A5384`, `0x800A541C` | main, MusyX | flags at `...3FA2` and `...3F4C` |
+| `0x80181714`, `0x801817F4`, `0x80181824` | overlay 2 | word at `...44C4` |
+
+The first was found because the PC build stopped there with one thread
+spinning; without preemption such a loop never ends.
 
 The boot segment stays resident: main and the overlays call its libultra and
 zlib functions directly (for example `jal 0x80001180` from main).
@@ -398,7 +435,10 @@ Only two text/data pairs are referenced by code:
   0x138 into that data block. Set at `0x80025140`.
 
 So the game renders with **F3DEX2.Rej** (3D) and **S2DEX2** (2D,
-presumably the backgrounds **(verify)**), both 2.06 fifo. Whether the other
+presumably the backgrounds **(verify)**), both 2.06 fifo. Confirmed at run
+time: during the opening screens the PC build receives four display lists
+per frame at 60 frames per second, one with microcode `0x8001F7C0` and
+three with `0x8001B740`, and no other graphics microcode. Whether the other
 five are reachable some other way (for example the xbus variants through a
 debug option; the strings `XBUS` and `FIFO` exist in main's rodata) is not
 known **(verify)**. For the renderer this means F3DEX2-family display lists
@@ -437,11 +477,26 @@ three of our five match its Resident Evil 2 cases, implemented in its
 recompiling or reverse engineering. The code that submits these tasks is at
 `0x8009EA48`-`0x8009F278` in main.
 
+What the PC build shows about them (headless run, tasks logged as they are
+submitted):
+
+- The "resize" task (`0x80031460`) is not only for movies: it is the first
+  custom task the game runs, 18 times during the opening screens, six per
+  call of `0x8009EF50` (which loops six times, advancing a source pointer;
+  presumably scaling an image in strips **(verify)**).
+- About 11 seconds in, the game maps overlay 3, then overlay 2, whose entry
+  `0x80180CD0` is called through `overlay_load_and_call`. Overlay 2 submits
+  `0x80184470` (decode video frame) three times and `0x80184970` (fill
+  double buffer) twice and then waits in `0x8018152C`, calling `0x801806F4`
+  in a loop: it is the movie player, and it is waiting for decoded data.
+- All of these tasks have type 1 (`M_GFXTASK`) with flags 4 and a null data
+  pointer, so a runtime that sorts tasks by type sends them to the
+  renderer as display lists.
+
 The video data itself: several large files in the file table begin with
 `00 00 01 B3`, the MPEG-1/2 sequence header start code, followed by size
 fields that read as 240x120 at 30 frames per second. So FMV is MPEG
-video with RSP-assisted decoding, and overlay 2 is at least partly the movie
-player.
+video with RSP-assisted decoding, and overlay 2 is the movie player.
 
 main also contains the IJG JPEG library (its message table and the
 `Copyright (C) 1994, Thomas G. Lane` string are in rodata), a CPU decoder.

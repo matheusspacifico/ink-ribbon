@@ -215,10 +215,41 @@ Two more replacements are not libultra at all: `idle_loop` (the idle
 thread's endless loop) becomes ultramodern's `pause_self`, and the `break`
 after `boot_main` in the entry code becomes a return.
 
-## 7. Order of bring-up
+## 7. Preemption
+
+The N64 preempts; the runtime's game threads switch only inside runtime
+calls. Two places where that matters for this game, both handled with
+hooks rather than a general mechanism:
+
+- The idle thread (`idle_loop`), replaced by `pause_self`.
+- Nine busy-wait loops that poll memory (ROM_NOTES, "Busy-wait loops").
+  Each has a `[[patches.hook]]` calling `re2_spin_wait`, which waits up to
+  1 ms for a host event, delivers it and lets higher-priority threads run.
+  `tools/find_spin_loops.py` lists such loops and fails when one has no
+  hook; run it after any change to the split.
+
+A loop that polls through a call (for example `osGetCount`) or is longer
+than the tool's window will not be found this way; the per-thread stack
+dump of the headless build shows such a thread as running, not blocked.
+
+One unexplained observation: a single headless run stopped after 12
+display lists with the main game thread blocked on the scheduler's client
+queue `0x80139F30` and every other thread idle. It has not happened again
+in about 60 runs since, including 30 in a row, and adding any logging made
+no difference either way. Treat an early stop with that signature as a
+real intermittent ordering problem between the runtime's task-completion
+events and the game's scheduler, not as noise, if it shows up again.
+
+Tooie3D solves the same problem on the 3DS with a preemption check at the
+entry of every recompiled function. That is worth revisiting in Phase 3;
+on the PC the hooks are enough so far.
+
+## 8. Order of bring-up
 
 1. Headless executable: runtime, recompiled code, hooks, a renderer and
-   audio back end that do nothing. Proves boot, main load, overlay mapping
-   and threading, and shows how far the game runs.
-2. RT64 and SDL2 for video, input and audio output.
-3. The RSP decisions in section 5.
+   audio back end that do nothing. **Done.** It proves boot, main load,
+   overlay mapping (entries 1, 3 and 2 so far) and threading, and runs the
+   game to the intro movie.
+2. The RSP decisions in section 5. The intro movie cannot advance without
+   them, and nothing after it has been reached.
+3. RT64 and SDL2 for video, input and audio output.

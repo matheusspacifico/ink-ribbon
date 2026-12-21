@@ -18,6 +18,7 @@ namespace re2 {
     // trace.cpp
     void install_crash_report();
     void print_trace();
+    void print_thread_stacks();
     // Tags the calling host thread's trace entries with a game thread id.
     void set_trace_thread(int id);
 }

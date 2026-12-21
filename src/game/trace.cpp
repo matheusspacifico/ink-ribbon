@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <pthread.h>
 #include <execinfo.h>
 #include <exception>
 #include <initializer_list>
@@ -25,6 +26,18 @@ Entry ring[RING];
 // Last function each game thread entered, by OSThread id.
 const char* last_by_thread[MAX_THREADS];
 thread_local int tls_thread = -1;
+// Host thread of each game thread, for print_thread_stacks.
+pthread_t host_thread[MAX_THREADS];
+bool host_thread_known[MAX_THREADS];
+std::atomic<bool> stack_printed{ false };
+
+void on_stack_request(int) {
+    void* frames[40];
+    int n = backtrace(frames, 40);
+    fprintf(stderr, "host stack of game thread %d:\n", tls_thread);
+    backtrace_symbols_fd(frames, n, STDERR_FILENO);
+    stack_printed.store(true);
+}
 std::atomic<unsigned> ring_pos{ 0 };
 std::atomic<unsigned long long> entered{ 0 };
 
@@ -57,6 +70,29 @@ extern "C" void re2_trace_enter(const char* name) {
 
 void re2::set_trace_thread(int id) {
     tls_thread = id;
+    if (id >= 0 && id < MAX_THREADS) {
+        host_thread[id] = pthread_self();
+        host_thread_known[id] = true;
+    }
+}
+
+// Asks every game thread, one at a time, to print where it is. A thread
+// that is blocked shows the runtime call it is blocked in and the
+// recompiled functions that led there.
+void re2::print_thread_stacks() {
+    signal(SIGUSR2, on_stack_request);
+    for (int t = 0; t < MAX_THREADS; t++) {
+        if (!host_thread_known[t]) {
+            continue;
+        }
+        stack_printed.store(false);
+        if (pthread_kill(host_thread[t], SIGUSR2) != 0) {
+            continue;       // the thread has ended
+        }
+        for (int i = 0; i < 200 && !stack_printed.load(); i++) {
+            usleep(1000);
+        }
+    }
 }
 
 void re2::print_trace() {

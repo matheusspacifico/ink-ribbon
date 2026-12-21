@@ -176,3 +176,54 @@ text = "re2_hook_boot_rom_read(rdram, ctx);"
 func = "recomp_entrypoint"
 vram = 0x800004E8
 value = 0x03E00008 # break -> jr $ra
+
+# Busy-wait loops: the game polls a memory location until a higher-priority
+# thread changes it, with no call in the loop. An interrupt makes that work
+# on the N64; here the hook at the top of each loop lets pending events in
+# and higher-priority threads run. tools/find_spin_loops.py lists these
+# loops and fails if one has no hook.
+
+[[patches.hook]]
+func = "func_8009EF50"
+before_vram = 0x8009F29C # waits for the RSP task it queued (flag at 0x801344F4)
+text = "re2_spin_wait(rdram, ctx);"
+
+[[patches.hook]]
+func = "func_8009F60C"
+before_vram = 0x8009F66C # same flag
+text = "re2_spin_wait(rdram, ctx);"
+
+[[patches.hook]]
+func = "func_800A5180"
+before_vram = 0x800A51AC # MusyX
+text = "re2_spin_wait(rdram, ctx);"
+
+[[patches.hook]]
+func = "func_800A5180"
+before_vram = 0x800A5244 # MusyX
+text = "re2_spin_wait(rdram, ctx);"
+
+[[patches.hook]]
+func = "func_800A5358"
+before_vram = 0x800A5384 # MusyX
+text = "re2_spin_wait(rdram, ctx);"
+
+[[patches.hook]]
+func = "func_800A5358"
+before_vram = 0x800A541C # MusyX
+text = "re2_spin_wait(rdram, ctx);"
+
+[[patches.hook]]
+func = "func_8018152C_ovl02"
+before_vram = 0x80181714 # overlay 2 (movie player)
+text = "re2_spin_wait(rdram, ctx);"
+
+[[patches.hook]]
+func = "func_8018152C_ovl02"
+before_vram = 0x801817F4 # overlay 2 (movie player)
+text = "re2_spin_wait(rdram, ctx);"
+
+[[patches.hook]]
+func = "func_8018152C_ovl02"
+before_vram = 0x80181824 # overlay 2 (movie player)
+text = "re2_spin_wait(rdram, ctx);"
