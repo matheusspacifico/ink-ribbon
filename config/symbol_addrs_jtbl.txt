@@ -1,0 +1,4 @@
+// Written by tools/find_jtbl_funcs.py; do not edit by hand.
+// True sizes of functions that contain a switch: their case blocks
+// follow the first return, where splat would otherwise end them.
+func_800701D8 = 0x800701D8; // type:func size:0x234

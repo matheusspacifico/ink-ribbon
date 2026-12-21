@@ -175,9 +175,88 @@ version-conditional source of `osInitialize` in the ultralib project
   register moves), and libgultra first shipped with 2.0I.
 
 libultra lives entirely in the boot segment (`0x80000480`-`0x800115C0`, 242
-functions as split) together with zlib. Individual functions are not named
-yet. Assert file names such as `epirawread.c`, `sirawdma.c` and `sprawdma.c`
-are present in its rodata.
+functions as split) together with zlib. Assert file names such as
+`epirawread.c`, `sirawdma.c` and `sprawdma.c` are present in its rodata.
+
+### libultra function map
+
+The ultralib 2.0I library could not be built here for an automatic match, so
+functions were identified by hand from the boot segment's disassembly, in
+three ways. The names are in `config/symbol_addrs.txt`.
+
+- **By the hardware they touch.** Each of these is the only candidate for its
+  register use: `__osDisableInt`/`__osRestoreInt` (`0x800072E0`,
+  `0x80007300`: read-modify-write of CP0 Status), `__osGetSR`, `__osSetSR`,
+  `osGetCount` (`0x80007000`), `__osSetCompare`, `__osSetFpcCsr`,
+  `osMapTLBRdb`, `__osProbeTLB`, the four cache routines (`0x80007320`,
+  `0x800073D0`, `0x8000EFA0`, `0x8000F020`), and the raw device functions,
+  told apart by which register block they address: PI `0xA460xxxx`
+  (`osPiGetStatus`, `osPiRawStartDma`, `osPiRawReadIo`, `__osEPiRaw*`), SI
+  `0xA480xxxx`, SP `0xA404xxxx`, DP `0xA410xxxx`, VI `0xA440xxxx`, AI
+  `0xA450xxxx`, and the 64DD `0xA500xxxx` (`__osLeo*`, `osLeoDiskInit`).
+- **By call graph.** The scheduler core was fixed first from the exception
+  code (`__osException` at `0x800006D0`, `__osEnqueueAndYield`,
+  `__osEnqueueThread`, `__osPopThread`, `__osDispatchThread`); everything
+  else follows from which of those and of the functions above it calls.
+  For example `osRecvMesg` (`0x8000C9E0`) and `osSendMesg` (`0x8000CB60`)
+  are the two most-called functions that disable interrupts, yield and
+  start a thread; `osCreatePiManager` and `osCreateViManager` are the two
+  that create a queue, set an event, read and raise the thread priority and
+  create and start a thread.
+- **By reading the code against the ultralib source** where the first two
+  left a choice:
+  - `osEPiStartDma` is `0x80006F60` (stores its first argument at offset
+    0x14 of the message and uses message types 15/16) and `osPiStartDma` is
+    `0x8000BD80` (types 11/12, takes three arguments from the stack).
+  - The VI setters were matched by the state bit and field each writes:
+    `osViBlack` (bit 0x20), `osViSetEvent`, `osViSetMode` (state = 1),
+    `osViSetSpecialFeatures`, `osViSetXScale` (bit 2), `osViSetYScale`
+    (bit 4), `osViSwapBuffer` (bit 0x10).
+  - `__osSetGlobalIntMask` (`0x8000CD00`) ORs into the global mask;
+    `__osResetGlobalIntMask` (`0x8000CB10`) clears bits but keeps 0x401.
+  - `osDpGetCounters` (`0x80006F00`) copies four DP registers to a buffer.
+
+Less certain, named from their position and callees only **(verify)**:
+`osMotorStop` (`0x80007F50`) versus `osMotorStart` (`0x80008110`), which
+have identical call lists; `osMotorInit`; `__osContRamRead`/`Write`; the
+`__osPfs*` helpers and `osPfsIsPlug`; `osCartRomInit` (`0x8000BFF0`, not
+called by any `jal`). The other controller-pak functions between
+`0x80008F30` and `0x8000BD80` are not named yet.
+
+Not libultra, also in boot: zlib inflate (`0x80001698`-`0x80004370`
+region), `sprintf` and its helpers from `0x8000D3D0`, matrix helpers, and
+the game's own loaders and file-table code (`0x80004550`-`0x80006100`).
+
+The game does not link `osAiGetLength` (only three functions touch the AI
+registers), `osViGetCurrentFramebuffer` (every small VI function is
+accounted for above) or `osSpTaskYield` (`__osSpSetStatus` has two callers,
+`osSpTaskLoad` and `osSpTaskStartGo`). Whether any EEPROM function is among
+the unnamed SI users has not been checked; saves may instead go through
+`osEPiStartDma` with a handle of the game's own (SRAM) **(verify)**.
+
+### Things in the code that are not plain compiler output
+
+- **Switch statements whose cases follow the return.** `0x800701D8` in main
+  is a function whose jump table (44 entries at `0x800B96C8`) targets small
+  blocks placed after its first `jr $ra`. splat split each block off as a
+  function. `tools/find_jtbl_funcs.py` scans every jump-table dispatch in
+  the ELF (387 found) for this and writes the real size to
+  `config/symbol_addrs_jtbl.txt`; this is the only one that needed it.
+- **PC-relative tables in the MusyX assembly.** The hand-written code at
+  `0x800B62C0`-`0x800B68C0` reaches its constant tables with
+  `bltzal $zero, <table>` followed by `addiu rX, $ra, <offset>`: the branch
+  is never taken but still writes the return address. Six sites:
+  `0x800B62D0`, `0x800B63DC`, `0x800B6694`, `0x800B66B8`, `0x800B66DC`,
+  `0x800B6700`. The tables are at `0x800B63AC`, `0x800B6468`, `0x800B682C`,
+  `0x800B6844`, `0x800B6854` and `0x800B686C` (checked: each `$ra` + offset
+  lands on one). The same code calls its local subroutines with `bal`.
+- **A routine in main's data.** `0x80135CB0` (7 instructions) is called by
+  `jal` from MusyX code but lies in the data part of main. It loops over a
+  range issuing `cache 0xD` (create dirty exclusive), nothing else.
+- **Leftovers beside the entry code:** `0x800004F0` clears the CP0
+  watchpoint registers (called from `boot_main`); `0x80000500` and
+  `0x8000050C` read and write CP0 Count and are not called; `0x80000518`
+  is an endless loop.
 
 ## RSP microcode
 
@@ -334,4 +413,5 @@ Known weak spots in the split:
   overlays are not separated.
 - main's rodata/data is one block from `0x800B68C0`; splat suggests many
   file splits that have not been applied.
-- No functions are named apart from the handful in `config/symbol_addrs.txt`.
+- Outside libultra (see the function map above) almost no function is
+  named.

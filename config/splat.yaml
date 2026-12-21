@@ -32,6 +32,7 @@ options:
   generated_asm_macros_directory: build/include
   symbol_addrs_path:
     - config/symbol_addrs.txt
+    - config/symbol_addrs_jtbl.txt
 
   o_as_suffix: True
   mips_abi_float_regs: o32

@@ -59,6 +59,18 @@ N64Recomp needs CMake 3.20+ and a C++20 compiler, both covered above. The
 submodules are pinned; nothing inside them is edited (changes, when needed,
 are kept as patch files).
 
+## Recompiling the game code
+
+```sh
+tools/build_split.sh    # ROM -> build/re2.elf (must print two ok: lines)
+tools/recompile.sh      # build/re2.elf -> generated/funcs/*.c
+```
+
+`tools/recompile.sh` runs N64Recomp with `config/re2.us.rev1.toml` and
+fails if any RSP microcode blob was translated as CPU code or if the
+recompiler had to guess a function boundary. After changing how functions
+are split, run `tools/find_jtbl_funcs.py` and both scripts again.
+
 ## Testing
 
 - **Real hardware (authoritative):** Old 3DS XL with Luma3DS. Open the

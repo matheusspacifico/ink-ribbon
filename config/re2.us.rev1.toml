@@ -1,0 +1,127 @@
+# N64Recomp configuration for Resident Evil 2 (USA, Rev 1).
+#
+# Input is build/re2.elf, the relinked split of the *expanded* image (see
+# docs/ROM_NOTES.md), produced by tools/build_split.sh. Run through
+# tools/recompile.sh. Output (generated/) is derived from the ROM and is
+# never committed.
+
+[input]
+entrypoint = 0x80000480
+# Paths are relative to the location of this config file.
+elf_path = "../build/re2.elf"
+output_func_path = "../generated/funcs"
+# splat names the NOBITS section of segment X ".X_bss".
+bss_section_suffix = "_bss"
+functions_per_output_file = 50
+# A 7-instruction routine that sits in main's data, not its text (MusyX; it
+# only issues `cache` instructions over a range), so the split has no
+# function symbol for it. Declared here so the recompiler does not guess its
+# extent from the `jal`s that reach it.
+manual_funcs = [
+    { name = "musyx_cache_prefill", section = ".main", vram = 0x80135CB0, size = 0x1C },
+]
+
+[patches]
+# Not CPU code. These are RSP microcode text and inline data that sit inside
+# CPU text sections (docs/ROM_NOTES.md, "RSP microcode"). splat carries them
+# as binary but still gives each blob a function-typed symbol.
+# rspbootTextStart and gspS2DEX2_fifoTextStart are not listed because
+# N64Recomp already ignores those names itself.
+ignored = [
+    "rsp_gfx_group0_text",
+    "gspF3DEX2_Rej_fifoTextStart",
+    "rsp_fmv_resize_text",
+    "rsp_musyx_text",
+    "musyx_asm_inline_data",
+    # Constant tables inside the hand-written MusyX assembly at the end of
+    # main's text, addressed PC-relatively (see the instruction patches).
+    "musyx_asm_table_800B63AC",
+    "musyx_asm_table_800B682C",
+    "musyx_asm_table_800B6844",
+    "musyx_asm_table_800B6854",
+    "musyx_asm_table_800B686C",
+    "rsp_fmv_ovl02_text",
+    # Unreferenced leftovers next to the entry code that read and write the
+    # CP0 Count register.
+    "boot_get_count",
+    "boot_set_count",
+]
+
+stubs = [
+    # Clears the CP0 watchpoint registers; nothing to do on the host.
+    "boot_clear_watch",
+]
+
+# The hand-written MusyX assembly finds its constant tables with
+# `bltzal $zero, <table>` / `nop`: the branch is never taken, but it still
+# writes the return address, which the code then offsets to reach the table.
+# N64Recomp emits a never-taken call and leaves $ra alone, so each pair is
+# replaced by `lui $ra` / `ori $ra` loading the same value (branch + 8).
+
+[[patches.instruction]]
+func = "musyx_asm_800B62C0"
+vram = 0x800B62D0
+value = 0x3C1F800B # bltzal $zero -> lui $ra, 0x800B
+
+[[patches.instruction]]
+func = "musyx_asm_800B62C0"
+vram = 0x800B62D4
+value = 0x37FF62D8 # nop -> ori $ra, $ra, 0x62D8
+
+[[patches.instruction]]
+func = "musyx_asm_800B63B4"
+vram = 0x800B63DC
+value = 0x3C1F800B # bltzal $zero -> lui $ra, 0x800B
+
+[[patches.instruction]]
+func = "musyx_asm_800B63B4"
+vram = 0x800B63E0
+value = 0x37FF63E4 # nop -> ori $ra, $ra, 0x63E4
+
+[[patches.instruction]]
+func = "musyx_asm_800B6634"
+vram = 0x800B6694
+value = 0x3C1F800B # bltzal $zero -> lui $ra, 0x800B
+
+[[patches.instruction]]
+func = "musyx_asm_800B6634"
+vram = 0x800B6698
+value = 0x37FF669C # nop -> ori $ra, $ra, 0x669C
+
+[[patches.instruction]]
+func = "musyx_asm_800B6634"
+vram = 0x800B66B8
+value = 0x3C1F800B # bltzal $zero -> lui $ra, 0x800B
+
+[[patches.instruction]]
+func = "musyx_asm_800B6634"
+vram = 0x800B66BC
+value = 0x37FF66C0 # nop -> ori $ra, $ra, 0x66C0
+
+[[patches.instruction]]
+func = "musyx_asm_800B6634"
+vram = 0x800B66DC
+value = 0x3C1F800B # bltzal $zero -> lui $ra, 0x800B
+
+[[patches.instruction]]
+func = "musyx_asm_800B6634"
+vram = 0x800B66E0
+value = 0x37FF66E4 # nop -> ori $ra, $ra, 0x66E4
+
+[[patches.instruction]]
+func = "musyx_asm_800B6634"
+vram = 0x800B6700
+value = 0x3C1F800B # bltzal $zero -> lui $ra, 0x800B
+
+[[patches.instruction]]
+func = "musyx_asm_800B6634"
+vram = 0x800B6704
+value = 0x37FF6708 # nop -> ori $ra, $ra, 0x6708
+
+# musyx_cache_prefill's only effect is a `cache` instruction (create dirty
+# exclusive) in the delay slot of its loop. There is no data cache to manage
+# on the host, and N64Recomp cannot translate the instruction.
+[[patches.instruction]]
+func = "musyx_cache_prefill"
+vram = 0x80135CC0
+value = 0x00000000 # cache 0xD, -0x10($v0) -> nop

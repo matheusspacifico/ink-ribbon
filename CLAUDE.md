@@ -26,11 +26,14 @@ tools/verify_rom.sh    # check the ROM hash
 tools/build_split.sh   # expand ROM, splat split, reassemble, compare (Phase 1 test)
 tools/build_split.sh --no-split   # reassemble the existing asm/ only
 tools/build_host_tools.sh   # build N64Recomp + RSPRecomp into build/N64Recomp/
+tools/find_jtbl_funcs.py    # refresh config/symbol_addrs_jtbl.txt from build/re2.elf
+tools/recompile.sh          # N64Recomp: build/re2.elf -> generated/funcs/ (ignored)
 tools/hello3ds/build.sh   # 3DS smoke test -> build/hello3ds/hello3ds.3dsx
 ```
 
 `build_split.sh` must end with two `ok:` lines after any change to
-`config/splat.yaml`, `config/symbol_addrs.txt` or `tools/decompress_rom.py`.
+`config/splat.yaml`, `config/symbol_addrs*.txt` or `tools/decompress_rom.py`;
+then rerun `tools/recompile.sh`, which must end with one `ok:` line.
 splat reads the *expanded* image (`build/*.expanded.z64`: cartridge plus
 inflated code at ROM 0x4000000+), not the cartridge; see `docs/ROM_NOTES.md`.
 No game build exists yet. When one is added, document the commands here.
