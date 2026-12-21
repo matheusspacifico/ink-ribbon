@@ -68,22 +68,25 @@ a plain ROM copy: it is inflated.
 
 Every inflation of code goes through one function in the boot segment,
 `0x800045DC` (`inflate_from_rom` in `config/symbol_addrs.txt`), called as
-`(ctx, cartridge address, destination, stored size)`. Its four callers
-(found by listing every `jal` to it):
+`(ctx, source, destination, stored size)`. Its four callers (found by
+listing every `jal` to it):
 
-| Caller | Purpose |
-| --- | --- |
-| `0x8000064C` in `boot_load_main_segment` | main, entry 1 |
-| `0x8004CC30` in `overlay_inflate` | an overlay at its own start address |
-| `0x80032838` in `0x800327EC` | an overlay at the start address of a *second* entry: itself for slot A, or its patch-list entry (39-66) for slot B |
-| `0x80004E8C` in `0x80004CFC` | zlib-packed data files; not code |
+| Caller | Source | Purpose |
+| --- | --- | --- |
+| `0x8000064C` in `boot_load_main_segment` | a RAM buffer | main, entry 1. The loader has already read the compressed bytes to RAM with `osPiRawStartDma` |
+| `0x8004CC30` in `overlay_inflate` | cartridge address | an overlay at its own start address |
+| `0x80032838` in `overlay_inflate_to` | cartridge address | an overlay at the start address of a *second* entry: itself for slot A, or its patch-list entry (39-66) for slot B |
+| `0x80004E8C` in `0x80004CFC` | cartridge address | zlib-packed data files; not code |
 
 One hook at the start of `inflate_from_rom` therefore sees every code load.
 It is a `[[patches.hook]]` in `config/re2.us.rev1.toml` that calls a host
 function in `src/`, which:
 
-1. Looks the cartridge address up in the game's overlay table (read from
-   RDRAM at `0x80012150`). No match means a data file: do nothing.
+1. Finds the overlay table entry (table read from RDRAM at `0x80012150`,
+   entries 1-38). A cartridge source (`0xBxxxxxxx`) is matched on the
+   entry's address and stored size. A RAM source, which only the boot
+   loader uses, is matched on destination and stored size. No match means a
+   data file: do nothing. Two matches is a fatal error.
 2. Chooses the section. If the destination is the entry's own start
    address, it is entry `N`'s section. Otherwise the destination must be
    the start of entry `N + 28`, and the section is `ovlN_b`. Anything else
@@ -171,9 +174,11 @@ that, and each named function falls into one:
 
 1. Implemented by librecomp (`osRecvMesg`, `osCreateThread`,
    `osViSwapBuffer`, ...): nothing to do.
-2. Ignored by N64Recomp but with no implementation in librecomp, and called
-   by game code (for example `osPiRawStartDma`, used by the boot loader to
-   read main): implemented in `src/`.
+2. Ignored by N64Recomp, called by game code, and either missing from
+   librecomp or present only as a stub that aborts (`osPiRawStartDma`,
+   which the boot loader uses to read main). librecomp owns the
+   `<name>_recomp` symbol in the second case, so these are handled at the
+   call site: the `jal` is patched out and a hook in `src/` does the work.
 3. Only ever called by other libultra functions that are themselves
    replaced (`__osEnqueueThread`, `__osSiRawStartDma`, ...): never
    referenced, nothing to do.
@@ -182,8 +187,33 @@ libultra functions that are plain computation and not on N64Recomp's list
 (`bcopy`, `bzero`, `sprintf`, the matrix helpers) are recompiled like game
 code.
 
-The list for case 2 is whatever the linker reports as undefined; it is
-recorded in `src/` next to each implementation.
+The list for case 2 is whatever the linker reports as undefined plus
+whatever aborts at run time; each one is recorded next to its hook in
+`config/re2.us.rev1.toml` or its implementation in `src/game/os.cpp`
+(`osPfsInit`, `osDpGetCounters`).
+
+There is a fourth case, found when the game first ran:
+
+4. Implemented by librecomp/ultramodern, but not for what this game does.
+   `osYieldThread` is an assert. `osStartThread` queues the thread
+   unconditionally, and this game calls it on threads that are already
+   running or blocked, which corrupts the run queue. `osSetThreadPri` on
+   another thread relies on a queue removal that only works for the head of
+   a queue, and this game reprioritises other threads to switch between
+   its main loops. `osStopThread` on another thread is an assert.
+
+   The runtime owns those `_recomp` symbols, so the game's four functions
+   are named `re2_osYieldThread`, `re2_osStartThread`, `re2_osStopThread`
+   and `re2_osSetThreadPri` in `config/symbol_addrs.txt`, listed as
+   `ignored` in the recompiler config, and implemented in
+   `src/game/os.cpp` on top of ultramodern's public queue functions,
+   following libultra's logic. These are shortcomings of the runtime rather
+   than quirks of the game and could be offered upstream; until then no
+   submodule is modified.
+
+Two more replacements are not libultra at all: `idle_loop` (the idle
+thread's endless loop) becomes ultramodern's `pause_self`, and the `break`
+after `boot_main` in the entry code becomes a return.
 
 ## 7. Order of bring-up
 

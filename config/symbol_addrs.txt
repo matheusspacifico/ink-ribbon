@@ -6,7 +6,9 @@ entrypoint = 0x80000480; // type:func
 boot_clear_watch = 0x800004F0; // type:func
 boot_get_count = 0x80000500; // type:func
 boot_set_count = 0x8000050C; // type:func
-boot_hang = 0x80000518; // type:func
+// An endless loop. The game's first thread ends by calling it and so
+// becomes the idle thread. Replaced on the host (src/game/os.cpp).
+idle_loop = 0x80000518; // type:func
 boot_main = 0x80000520; // type:func
 boot_load_main_segment = 0x80000598; // type:func
 overlay_table_entry = 0x80001180; // type:func
@@ -18,6 +20,14 @@ overlay_table = 0x80012150;
 
 // libultra 2.0I in the boot segment. Identified against the ultralib
 // source; see docs/ROM_NOTES.md, "libultra function map".
+//
+// Four of them carry a re2_ prefix instead of their libultra name:
+// osYieldThread, osStartThread, osStopThread and osSetThreadPri. A function
+// with its libultra name is handed to the runtime's implementation by
+// N64Recomp, and the runtime's versions of these four do not cover what this
+// game does with them (docs/RECOMP_DESIGN.md, section 6). Under the re2_
+// name they are listed as ignored in the recompiler config and implemented
+// in src/game/os.cpp.
 __osExceptionPreamble = 0x800006C0; // type:func size:0x10
 __osException = 0x800006D0; // type:func size:0x614
 send_mesg = 0x80000CE4; // type:func
@@ -59,13 +69,36 @@ osMotorStop = 0x80007F50; // type:func
 osMotorStart = 0x80008110; // type:func
 osMotorInit = 0x800082D0; // type:func
 __osContRamRead = 0x800087A0; // type:func
+__osPackRamReadData = 0x800089D4; // type:func
 __osContRamWrite = 0x80008B70; // type:func
+__osPackRamWriteData = 0x80008D90; // type:func
+__osContAddressCrc = 0x80008F30; // type:func
+__osContDataCrc = 0x80008F78; // type:func
+osPfsAllocateFile = 0x80009640; // type:func
+__osPfsDeclearPage = 0x800099D0; // type:func
+__osClearPage = 0x80009B9C; // type:func
+__osSumcalc = 0x80009C30; // type:func
+__osIdCheckSum = 0x80009C68; // type:func
+__osRepairPackId = 0x80009CAC; // type:func
+__osCheckPackId = 0x80009F8C; // type:func
+__osGetId = 0x8000A0F0; // type:func
+__osCheckId = 0x8000A2D0; // type:func
+__osPfsRWInode = 0x8000A394; // type:func
+__osPfsSelectBank = 0x8000A66C; // type:func
+osPfsFileState = 0x8000A6C0; // type:func
+osPfsFreeBlocks = 0x8000A900; // type:func
 __osPfsGetStatus = 0x8000AA10; // type:func
 __osPfsRequestOneChannel = 0x8000AAF0; // type:func
 __osPfsGetOneChannelData = 0x8000AB80; // type:func
+osPfsInit = 0x8000AC00; // type:func
+osPfsChecker = 0x8000ADD0; // type:func
+corrupted_init = 0x8000B21C; // type:func
+corrupted = 0x8000B374; // type:func
 osPfsIsPlug = 0x8000B4E0; // type:func
 __osPfsRequestData = 0x8000B65C; // type:func
 __osPfsGetInitData = 0x8000B700; // type:func
+osPfsReadWriteFile = 0x8000B7C0; // type:func
+osPfsFindFile = 0x8000BBF0; // type:func
 osPiStartDma = 0x8000BD80; // type:func
 osPiGetCmdQueue = 0x8000BE30; // type:func
 osPiGetStatus = 0x8000BE50; // type:func
@@ -87,7 +120,7 @@ __osSetFpcCsr = 0x8000CCF0; // type:func
 __osSetGlobalIntMask = 0x8000CD00; // type:func
 osSetIntMask = 0x8000CD40; // type:func
 __osSetSR = 0x8000CDE0; // type:func
-osSetThreadPri = 0x8000CDF0; // type:func
+re2_osSetThreadPri = 0x8000CDF0; // type:func (libultra osSetThreadPri, see above)
 osSetTimer = 0x8000CEC0; // type:func
 __osSiCreateAccessQueue = 0x8000CF60; // type:func
 __osSiGetAccess = 0x8000CFB4; // type:func
@@ -104,8 +137,8 @@ __osSpSetPc = 0x8000DAE0; // type:func
 __osSpSetStatus = 0x8000DB10; // type:func
 osSpTaskYielded = 0x8000DB20; // type:func
 __osSpGetStatus = 0x8000DB70; // type:func
-osStartThread = 0x8000DB90; // type:func
-osStopThread = 0x8000DCB0; // type:func
+re2_osStartThread = 0x8000DB90; // type:func (libultra osStartThread, see above)
+re2_osStopThread = 0x8000DCB0; // type:func (libultra osStopThread, see above)
 osStopTimer = 0x8000DD70; // type:func
 __osSetCompare = 0x8000DE30; // type:func
 __osDequeueThread = 0x8000DED0; // type:func
@@ -129,7 +162,7 @@ osViSwapBuffer = 0x8000EC60; // type:func
 __osViSwapContext = 0x8000ECB0; // type:func
 osWritebackDCache = 0x8000EFA0; // type:func
 osWritebackDCacheAll = 0x8000F020; // type:func
-osYieldThread = 0x80011390; // type:func
+re2_osYieldThread = 0x80011390; // type:func (libultra osYieldThread, see above)
 osAiSetFrequency = 0x800113E0; // type:func
 osAiSetNextBuffer = 0x80011510; // type:func
 __osAiDeviceBusy = 0x800115B0; // type:func
@@ -151,6 +184,7 @@ musyx_asm_table_800B686C = 0x800B686C;
 musyx_asm_800B62C0 = 0x800B62C0; // type:func
 musyx_asm_800B63B4 = 0x800B63B4; // type:func
 musyx_asm_800B6634 = 0x800B6634; // type:func
+first_thread_entry = 0x8004D190; // type:func
 main_start = 0x8004D344; // type:func
 overlay_inflate_to = 0x800327EC; // type:func
 slot_overlay_load = 0x8003287C; // type:func
@@ -161,6 +195,14 @@ overlay_load_and_register = 0x8004CD08; // type:func
 rom_read = 0x800888EC; // type:func
 audio_build_rsp_task = 0x800A2E40; // type:func
 overlay_descriptors = 0x8010B2E0;
+
+// Functions that follow a function with no return and are reached only
+// through a data pointer (tools/find_missed_funcs.py finds these).
+func_80088724 = 0x80088724; // type:func
+func_8008BB10 = 0x8008BB10; // type:func
+func_8009C594 = 0x8009C594; // type:func
+func_8015B0C8_ovl03 = 0x8015B0C8; // type:func segment:ovl03
+func_8017B558_ovl05 = 0x8017B558; // type:func segment:ovl05
 
 // overlay 2
 rsp_fmv_ovl02_text = 0x80184060; // segment:ovl02

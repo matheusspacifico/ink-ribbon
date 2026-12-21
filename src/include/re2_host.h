@@ -1,0 +1,37 @@
+/* Host functions that the recompiled game code calls.
+ *
+ * This header is force-included (-include) into every file under
+ * generated/funcs/. The calls come from the [[patches.hook]] entries in
+ * config/re2.us.rev1.toml.
+ */
+#ifndef RE2_HOST_H
+#define RE2_HOST_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* `ctx` is the recomp_context* of the calling function. */
+
+/* inflate_from_rom is about to inflate something: map recompiled code. */
+void re2_hook_inflate(uint8_t* rdram, void* ctx);
+/* boot_load_main_segment's raw cartridge read of the compressed main. */
+void re2_hook_boot_rom_read(uint8_t* rdram, void* ctx);
+
+/* Host versions of four libultra thread functions (src/game/os.cpp). They
+ * are "ignored" in the recompiler config, so the game calls them with the
+ * recompiled-function signature and MIPS argument registers. */
+void re2_osYieldThread(uint8_t* rdram, void* ctx);
+void re2_osStartThread(uint8_t* rdram, void* ctx);
+void re2_osStopThread(uint8_t* rdram, void* ctx);
+void re2_osSetThreadPri(uint8_t* rdram, void* ctx);
+/* Replacement for the endless loop the game's idle thread ends in. */
+void idle_loop(uint8_t* rdram, void* ctx);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

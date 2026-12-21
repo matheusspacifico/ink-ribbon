@@ -53,20 +53,68 @@ code, and a byte-exact rebuild of every segment at these addresses.
 | `0x8017B410`-`0x801899F0` | slot C: one of overlays 2, 4, 5, 10 |
 
 The initial stack pointer is `0x803FFFF0` (first instruction of the entry
-code), so the boot code assumes 4 MB of RDRAM. Expansion Pak use has not been
-examined yet.
+code), so the boot code assumes 4 MB of RDRAM.
+
+### Expansion Pak
+
+The game's first thread (`first_thread_entry`, `0x8004D190`) compares
+`osMemSize` (`0x80000318`) with `0x400000` and sets up one of two
+configurations (read from its disassembly):
+
+| | 4 MiB | more than 4 MiB |
+| --- | --- | --- |
+| Size stored at `0x801137F0` / `0x801137F4` | 320 x 240 | 640 x 480 |
+| Pointers stored at `0x8010B6E0`, `0x8010B6F8`, `0x8010B6E4` | `0x803DA800`, `0x803B5000`, `0x8038F800` | `0x8076A000`, `0x806D4000`, `0x8063E000` |
+
+So the Expansion Pak selects a 640x480 mode with its buffers above 4 MiB,
+and without it the game runs at 320x240 entirely below 4 MiB. The three
+pointers are 0x25800 bytes apart in the first case (320 x 240 x 2), which
+fits two 16-bit frame buffers and one more buffer of that size
+**(verify what each is)**. Confirmed at run time on the PC build: with 4 MiB
+reported, thread 0's stack is at `0x8033FC00`; with 8 MiB it is at
+`0x805EE400`. The Old 3DS port wants the 4 MiB configuration.
 
 ### Boot sequence
 
-Read from the disassembly of the boot segment.
+Read from the disassembly of the boot segment, and confirmed by running the
+recompiled code on the PC.
 
 1. Entry code at `0x80000480` clears boot BSS and calls `0x80000520`.
 2. `0x80000520` calls `osInitialize` (`0x800070C0`) and then the loader at
    `0x80000598`.
 3. The loader looks up overlay table entry 1, reads its compressed bytes
-   from the cartridge into RAM just above main's BSS (`0x8015B030`, rounded
-   up to 8), inflates them to the entry's start address, clears main BSS and
-   jumps to `0x8004D344` inside main.
+   from the cartridge with `osPiRawStartDma` (polling the PI status, no PI
+   manager yet) into RAM just above main's BSS (`0x8015B030`, rounded up to
+   8), inflates them to the entry's start address, clears main BSS and
+   calls `main_start` (`0x8004D344`).
+4. `main_start` creates thread 7 at priority 0 with entry `0x8004D190` and
+   starts it. That call never returns on the N64; the entry code has a
+   `break` after it.
+5. Thread 7 picks the memory configuration (see Expansion Pak), calls three
+   set-up functions that create the other threads, and then calls
+   `idle_loop` (`0x80000518`, a branch to itself): it is the idle thread.
+
+### Threads
+
+Logged from the PC build (thread id, initial priority, entry):
+
+| Id | Priority | Entry | Notes |
+| --- | --- | --- | --- |
+| 7 | 0 | `0x8004D190` | first thread, then idle |
+| 9 | 60 | `0x80088668` | created by thread 7; a loop that never returns |
+| 1 | 40 | `0x8006C0D4` | created by thread 7; creates 2, 3, 4, 5 and 8 and changes their priorities |
+| 8 | 50 | `0x800880D0` | |
+| 2 | 30 | `0x800282E8` | re-created thread 4 with entry `0x80026610`; submits the display lists |
+| 3 | 20 | `0x8006BAF4` | loop around `osRecvMesg` |
+| 4, 5 | 31 | `0x8006BEB4` at first | |
+| 0 | 122 | `0x800A2560` | created by thread 4 after the audio rate is set to 22050 Hz; MusyX |
+
+Threads 1 and 3 call `osStartThread(3)` followed by
+`osSetThreadPri(3, 30)`, `osSetThreadPri(2, 20)`, `osSetThreadPri(4, 21)`,
+`osSetThreadPri(5, 21)`: the game switches between its loops by swapping
+thread priorities, and it calls `osStartThread` on threads that are already
+started, including the caller. Both are legal in libultra and matter to
+any runtime that replaces it.
 
 The boot segment stays resident: main and the overlays call its libultra and
 zlib functions directly (for example `jal 0x80001180` from main).
@@ -242,12 +290,30 @@ three ways. The names are in `config/symbol_addrs.txt`.
     `__osResetGlobalIntMask` (`0x8000CB10`) clears bits but keeps 0x401.
   - `osDpGetCounters` (`0x80006F00`) copies four DP registers to a buffer.
 
-Less certain, named from their position and callees only **(verify)**:
-`osMotorStop` (`0x80007F50`) versus `osMotorStart` (`0x80008110`), which
-have identical call lists; `osMotorInit`; `__osContRamRead`/`Write`; the
-`__osPfs*` helpers and `osPfsIsPlug`; `osCartRomInit` (`0x8000BFF0`, not
-called by any `jal`). The other controller-pak functions between
-`0x80008F30` and `0x8000BD80` are not named yet.
+The Controller Pak and Rumble Pak code (`0x80007F50`-`0x8000BD80`) was
+matched against `src/io/motor.c`, `contpfs.c` and the `pfs*.c` files:
+
+- By argument count and the checks at the top of each function:
+  `osPfsAllocateFile` (`0x80009640`, seven arguments), `osPfsFileState`
+  (`0x8000A6C0`), `osPfsFreeBlocks` (`0x8000A900`), `osPfsInit`
+  (`0x8000AC00`: gets SI access, queries pak status, then selects bank 0;
+  this is the older `osPfsInit`, not `osPfsInitPak`, because it checks the
+  ID area inline instead of calling `__osGetId`), `osPfsReadWriteFile`
+  (`0x8000B7C0`, rejects sizes and offsets that are not multiples of 32),
+  `osPfsFindFile` (`0x8000BBF0`).
+- Their helpers by what they call: `__osPfsSelectBank`, `__osCheckId`,
+  `__osGetId`, `__osCheckPackId`, `__osRepairPackId` (the only one that
+  calls `osGetCount`), `__osPfsRWInode`, `osPfsChecker` with `corrupted`
+  and `corrupted_init`, `__osContRamRead`/`Write`, the two CRC routines.
+- `osMotorStop` (`0x80007F50`), `osMotorStart` (`0x80008110`) and
+  `osMotorInit` (`0x800082D0`) have that order in the pre-2.0J branch of
+  `motor.c`; Stop and Start have identical call lists, so their order in
+  the source is the only evidence for which is which **(verify)**.
+
+Main calls `osPfsInit`, `osPfsAllocateFile`, `osPfsFileState`,
+`osPfsReadWriteFile` and `osPfsFindFile` directly, so the game can use a
+Controller Pak. `osCartRomInit` (`0x8000BFF0`) and `osPfsIsPlug`
+(`0x8000B4E0`) are not called by any `jal` **(verify)**.
 
 Not libultra, also in boot: zlib inflate (`0x80001698`-`0x80004370`
 region), `sprintf` and its helpers from `0x8000D3D0`, matrix helpers, and
@@ -282,7 +348,15 @@ the unnamed SI users has not been checked; saves may instead go through
 - **Leftovers beside the entry code:** `0x800004F0` clears the CP0
   watchpoint registers (called from `boot_main`); `0x80000500` and
   `0x8000050C` read and write CP0 Count and are not called; `0x80000518`
-  is an endless loop.
+  is the endless loop the idle thread ends in.
+- **Functions hidden behind a function that never returns.** Five
+  functions directly follow a loop with no `jr $ra` and are referenced only
+  by a pointer in data, so splat had merged them into the loop:
+  `0x80088724`, `0x8008BB10`, `0x8009C594` in main, `0x8015B0C8` in overlay
+  3 and `0x8017B558` in overlay 5. The first showed up at run time as an
+  indirect call to an unknown address; `tools/find_missed_funcs.py` found
+  the rest by scanning data for pointers to stack-frame set-up
+  instructions that follow an unconditional jump.
 
 ## RSP microcode
 

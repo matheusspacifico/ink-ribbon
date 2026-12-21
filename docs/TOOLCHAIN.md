@@ -71,6 +71,25 @@ fails if any RSP microcode blob was translated as CPU code or if the
 recompiler had to guess a function boundary. After changing how functions
 are split, run `tools/find_jtbl_funcs.py` and both scripts again.
 
+## Desktop build (Phase 2)
+
+```sh
+tools/build_pc.sh       # CMake + Ninja + clang -> build/pc/ink-ribbon-headless
+build/pc/ink-ribbon-headless rom/baserom.us.rev1.z64 --seconds 10
+```
+
+Needs only what is listed under Host tools. The executable contains
+recompiled game code and must not be distributed. It copies the ROM into
+`build/pc/userdata/` (the runtime's own store) on first run.
+
+Options: `--seconds N` stops after N seconds and prints a summary;
+`--mem 8` reports an Expansion Pak (default is 4 MiB); `--verbose` logs
+every display list and overlay change. `-DRE2_TRACE=OFF` (passed through
+`tools/build_pc.sh`) removes the per-function trace hook.
+
+A windowed build with RT64 will additionally need SDL2 and Vulkan
+development packages, which are not installed on the reference machine yet.
+
 ## Testing
 
 - **Real hardware (authoritative):** Old 3DS XL with Luma3DS. Open the

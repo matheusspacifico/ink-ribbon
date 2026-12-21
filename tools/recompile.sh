@@ -26,4 +26,10 @@ if [[ -n $bad ]]; then
     echo "$bad" >&2
     exit 1
 fi
+# Overlay table index -> expanded-image offset, address and size, for
+# src/game/overlays.cpp. Slot B copies have the index of their patch entry.
+[[ -f build/expanded_map.tsv ]] || { echo "missing build/expanded_map.tsv" >&2; exit 1; }
+awk -F'\t' 'NR > 1 { printf "    { %d, %s, %s, %s },\n", $2, $3, $5, $4 }' \
+    build/expanded_map.tsv > generated/overlay_map.inl
+
 echo "ok: $(grep -c '^void' "$OUT/funcs.h") functions in $(ls "$OUT"/funcs_*.c | wc -l) files under $OUT"

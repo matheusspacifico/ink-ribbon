@@ -30,6 +30,9 @@ tools/build_split.sh --no-split   # reassemble the existing asm/ only
 tools/build_host_tools.sh   # build N64Recomp + RSPRecomp into build/N64Recomp/
 tools/find_jtbl_funcs.py    # refresh config/symbol_addrs_jtbl.txt from build/re2.elf
 tools/recompile.sh          # N64Recomp: build/re2.elf -> generated/funcs/ (ignored)
+tools/find_missed_funcs.py  # must report 0; lists functions the split merged
+tools/build_pc.sh           # desktop build -> build/pc/ink-ribbon-headless
+build/pc/ink-ribbon-headless rom/baserom.us.rev1.z64 --seconds 10 [--mem 8] [--verbose]
 tools/hello3ds/build.sh   # 3DS smoke test -> build/hello3ds/hello3ds.3dsx
 ```
 
@@ -38,7 +41,10 @@ tools/hello3ds/build.sh   # 3DS smoke test -> build/hello3ds/hello3ds.3dsx
 then rerun `tools/recompile.sh`, which must end with one `ok:` line.
 splat reads the *expanded* image (`build/*.expanded.z64`: cartridge plus
 inflated code at ROM 0x4000000+), not the cartridge; see `docs/ROM_NOTES.md`.
-No game build exists yet. When one is added, document the commands here.
+The desktop build so far is headless (no video, audio or input): it runs the
+recompiled game on the stock runtime and prints what the game does, and on
+any crash the most recent recompiled functions per game thread. It defaults
+to reporting 4 MiB of RDRAM, the configuration the Old 3DS will use.
 
 ## How to work in this repo
 
@@ -68,7 +74,9 @@ No game build exists yet. When one is added, document the commands here.
 (so far only the SD-card logger) · `logs/` console logs the user copies in
 for analysis (ignored; read `logs/log.txt` when asked about a run) ·
 `lib/` submodules (N64Recomp, N64ModernRuntime; never edited in place) ·
-planned: `src/`. Ignored outputs: `generated/`, `asm/`, `assets/`, `build/`.
+`src/` host code: `main/` entry points, `game/` hooks and libultra
+replacements, `include/` headers (`re2_host.h` and `trace.h` are compiled
+into the generated code). Ignored outputs: `generated/`, `asm/`, `assets/`, `build/`.
 
 ## Conventions
 

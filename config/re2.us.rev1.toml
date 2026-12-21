@@ -13,6 +13,10 @@ output_func_path = "../generated/funcs"
 # splat names the NOBITS section of segment X ".X_bss".
 bss_section_suffix = "_bss"
 functions_per_output_file = 50
+# Emit TRACE_ENTRY() at the top of every function. src/include/trace.h
+# defines it: a ring of recent function names for crash reports when the
+# build has RE2_TRACE on, nothing otherwise.
+trace_mode = true
 # A 7-instruction routine that sits in main's data, not its text (MusyX; it
 # only issues `cache` instructions over a range), so the split has no
 # function symbol for it. Declared here so the recompiler does not guess its
@@ -45,6 +49,19 @@ ignored = [
     # CP0 Count register.
     "boot_get_count",
     "boot_set_count",
+    # libultra thread functions implemented on the host in src/game/os.cpp
+    # instead of by the runtime (see the note in config/symbol_addrs.txt).
+    "re2_osYieldThread",
+    "re2_osStartThread",
+    "re2_osStopThread",
+    "re2_osSetThreadPri",
+    # The idle thread's endless loop; the host version sleeps until an event
+    # arrives instead of spinning (src/game/os.cpp).
+    "idle_loop",
+    # Controller Pak helpers that N64Recomp's own list does not know. Their
+    # only callers are libultra functions the runtime replaces.
+    "__osPfsDeclearPage",
+    "__osClearPage",
 ]
 
 stubs = [
@@ -125,3 +142,37 @@ value = 0x37FF6708 # nop -> ori $ra, $ra, 0x6708
 func = "musyx_cache_prefill"
 vram = 0x80135CC0
 value = 0x00000000 # cache 0xD, -0x10($v0) -> nop
+
+# --- Host hooks (src/game/, declared in src/include/re2_host.h) ------------
+
+# Every code load in the game is an inflate through this function. The hook
+# maps the matching recompiled section before the data is inflated.
+# See docs/RECOMP_DESIGN.md, section 3.
+[[patches.hook]]
+func = "inflate_from_rom"
+before_vram = 0x800045DC
+text = "re2_hook_inflate(rdram, ctx);"
+
+# boot_load_main_segment reads the compressed main segment with
+# osPiRawStartDma, which the runtime does not provide (its version aborts).
+# The call is removed and the host does the read just after the delay slot
+# has set the last argument.
+[[patches.instruction]]
+func = "boot_load_main_segment"
+vram = 0x80000610
+value = 0x00000000 # jal osPiRawStartDma -> nop
+
+[[patches.hook]]
+func = "boot_load_main_segment"
+before_vram = 0x80000618
+text = "re2_hook_boot_rom_read(rdram, ctx);"
+
+# The entry code calls boot_main and has a `break` after it. On the N64
+# boot_main never returns: it ends in osStartThread from a context that is
+# not a thread, which switches away for good. On the runtime osStartThread
+# returns to the start-up host thread, which should then simply finish.
+# (N64Recomp renames the entry function to recomp_entrypoint.)
+[[patches.instruction]]
+func = "recomp_entrypoint"
+vram = 0x800004E8
+value = 0x03E00008 # break -> jr $ra
