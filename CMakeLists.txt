@@ -101,6 +101,7 @@ endif()
 add_executable(ink-ribbon-headless
     src/main/main_headless.cpp
     src/main/host.cpp
+    src/game/audio.cpp
     src/game/boot.cpp
     src/game/os.cpp
     src/game/overlays.cpp
@@ -122,7 +123,8 @@ if(RE2_WINDOWED)
         src/main/main_window.cpp
         src/main/host.cpp
         src/pc/rt64_context.cpp
-        src/game/boot.cpp
+        src/game/audio.cpp
+    src/game/boot.cpp
         src/game/os.cpp
         src/game/overlays.cpp
         src/game/rsp.cpp

@@ -56,6 +56,10 @@ ignored = [
     # their recompiled microcode instead of the renderer
     # (docs/RECOMP_DESIGN.md, section 5).
     "re2_osSpTaskStartGo",
+    # libultra's osSetEventMesg. The host version (src/game/audio.cpp)
+    # keeps the audio interrupt's registration for itself and sends that
+    # event at the rate the console would; the rest goes to the runtime.
+    "re2_osSetEventMesg",
     # The idle thread's endless loop; the host version sleeps until an event
     # arrives instead of spinning (src/game/os.cpp).
     "idle_loop",

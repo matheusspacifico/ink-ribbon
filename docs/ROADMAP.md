@@ -68,8 +68,12 @@ Exit test: reach the title screen and start a new game on PC.
 Status: passes, with three things still to be checked by a person at the
 machine, because this was driven by script and judged from screenshots on
 a software Vulkan device (llvmpipe): that it looks and runs right on a
-real GPU, that the sound is right (so far only "not silent"), and that
-keyboard and controller input feel right in play.
+real GPU, and that a controller works. Played by hand since (keyboard,
+llvmpipe): past the first room, movies skippable, inventory and controls
+fine, no picture faults beyond a thin line at the bottom of the title
+screen and a seam at the left edge of the first room. The sound crackled;
+the cause (audio interrupts at 60 per second instead of about 115) is
+fixed and needs checking by ear again.
 
 ## Phase 3 - First boot on 3DS
 

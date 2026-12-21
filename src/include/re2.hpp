@@ -1,6 +1,7 @@
 #ifndef RE2_HPP
 #define RE2_HPP
 
+#include <cstddef>
 #include <cstdint>
 
 #include "librecomp/rsp.hpp"
@@ -20,6 +21,14 @@ namespace re2 {
     RspUcodeFunc* get_rsp_microcode(const OSTask* task);
     // How many times each recompiled microcode has run, to stdout.
     void print_rsp_counts();
+
+    // audio.cpp: the audio interrupt, paced by the host's output.
+    // `frames_remaining` returns how many frames, at the game's rate, have
+    // been handed over and not played yet.
+    void start_audio_pacer(size_t (*frames_remaining)());
+    void audio_set_rate(uint32_t rate);
+    // Call for every buffer the game queues (osAiSetNextBuffer).
+    void audio_buffer_received(size_t frames);
 
     // trace.cpp
     void install_crash_report();

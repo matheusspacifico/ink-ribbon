@@ -458,6 +458,16 @@ MusyX, first-generation task layout.
   mupen64plus-rsp-hle uses to select its MusyX v1 implementation
   (`hle.c`, `try_audio_task_detection`; that source lists this game).
 - A string `N64 RSP mixer V1.1` is at `0x800BA688`.
+- The driver thread (thread 0, entry `0x800A2560`, priority 122) is driven
+  purely by the AI interrupt: it calls `osAiSetNextBuffer` with a fixed
+  0x300 bytes (192 stereo frames), waits on queue `0x80143E60` for the
+  `OS_EVENT_AI` message, and repeats. Nothing in the game calls
+  `osAiGetLength` (no `jal` to it exists). Output rate is 22050 Hz
+  (`osAiSetFrequency`), so the console delivers about 115 interrupts and
+  buffers per second. The RSP mixing task runs about 30 times a second
+  regardless. Counted on the PC build: 114.6 buffers per second once the
+  event is sent at the console's rate; exactly 60 when it was sent once
+  per retrace, and the sound crackled.
 - Hand-written MIPS assembly for sample processing sits at the end of main's
   text (around `0x800B62C0`-`0x800B68C0`). It finds addresses near itself
   with `bltzal $zero` (never taken, but `$ra` is written) followed by an

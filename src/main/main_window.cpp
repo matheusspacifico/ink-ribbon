@@ -198,10 +198,14 @@ std::mutex audio_mutex;
 // For the report at the end of a timed run: was anything but silence played?
 std::atomic<uint64_t> audio_buffers{ 0 };
 std::atomic<int> audio_peak{ 0 };
+std::atomic<uint64_t> audio_dropped{ 0 };
+std::atomic<uint64_t> audio_underruns{ 0 };
 
 void audio_report() {
-    printf("[audio] %" PRIu64 " buffers queued, peak sample %d of 32767, device %s\n",
-           audio_buffers.load(), audio_peak.load(), audio_device != 0 ? "open" : "not open");
+    printf("[audio] %" PRIu64 " buffers queued, %" PRIu64 " dropped, %" PRIu64
+           " arrived with the device empty, peak sample %d of 32767, device %s\n",
+           audio_buffers.load(), audio_dropped.load(), audio_underruns.load(), audio_peak.load(),
+           audio_device != 0 ? "open" : "not open");
 }
 
 void set_frequency(uint32_t freq) {
@@ -213,6 +217,7 @@ void set_frequency(uint32_t freq) {
         SDL_FreeAudioStream(audio_stream);
     }
     game_rate = freq;
+    re2::audio_set_rate(freq);
     audio_stream = SDL_NewAudioStream(AUDIO_S16SYS, 2, (int)freq, AUDIO_S16SYS, 2, output_rate);
     printf("[audio] game output frequency %" PRIu32 " Hz\n", freq);
     fflush(stdout);
@@ -220,6 +225,7 @@ void set_frequency(uint32_t freq) {
 
 void queue_samples(int16_t* samples, size_t sample_count) {
     static std::vector<int16_t> buffer;
+    re2::audio_buffer_received(sample_count / 2);
     std::lock_guard lock{ audio_mutex };
     if (audio_device == 0 || audio_stream == nullptr) {
         return;
@@ -227,7 +233,16 @@ void queue_samples(int16_t* samples, size_t sample_count) {
     // More than a quarter of a second waiting means the game is producing
     // faster than the device plays; drop this buffer rather than let the
     // delay grow.
-    if (SDL_GetQueuedAudioSize(audio_device) > output_rate * 4 / 4) {
+    Uint32 queued_bytes = SDL_GetQueuedAudioSize(audio_device);
+    if (queued_bytes == 0 && audio_buffers.load() != 0) {
+        // The device ran dry before this buffer arrived: an audible gap.
+        ++audio_underruns;
+        if (re2::verbose) {
+            printf("[%6u ms] [audio] device empty\n", re2::now_ms());
+        }
+    }
+    if (queued_bytes > output_rate * 4 / 4) {
+        ++audio_dropped;
         return;
     }
     // RDRAM is kept as host-order 32-bit words, so the two 16-bit samples
@@ -329,6 +344,7 @@ int main(int argc, char** argv) {
         update_gfx(data);
     };
 
+    re2::start_audio_pacer(get_frames_remaining);
     host::start_game_when_ready();
     recomp::start(cfg);
     return 0;

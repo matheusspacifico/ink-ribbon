@@ -29,7 +29,9 @@ overlay_table = 0x80012150;
 // name they are listed as ignored in the recompiler config and implemented
 // in src/game/os.cpp. osSpTaskStartGo is renamed the same way for a
 // different reason: the host version (src/game/rsp.cpp) decides which
-// tasks are display lists (docs/RECOMP_DESIGN.md, section 5).
+// tasks are display lists (docs/RECOMP_DESIGN.md, section 5). So is
+// osSetEventMesg: the host keeps the audio interrupt's registration and
+// paces that event itself (src/game/audio.cpp).
 __osExceptionPreamble = 0x800006C0; // type:func size:0x10
 __osException = 0x800006D0; // type:func size:0x614
 send_mesg = 0x80000CE4; // type:func
@@ -117,7 +119,7 @@ osPiRawReadIo = 0x8000C940; // type:func
 osRecvMesg = 0x8000C9E0; // type:func
 __osResetGlobalIntMask = 0x8000CB10; // type:func
 osSendMesg = 0x8000CB60; // type:func
-osSetEventMesg = 0x8000CC90; // type:func
+re2_osSetEventMesg = 0x8000CC90; // type:func (libultra osSetEventMesg, see above)
 __osSetFpcCsr = 0x8000CCF0; // type:func
 __osSetGlobalIntMask = 0x8000CD00; // type:func
 osSetIntMask = 0x8000CD40; // type:func

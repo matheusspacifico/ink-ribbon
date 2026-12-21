@@ -7,9 +7,11 @@
 //                       [--trace-sched] [--press SCRIPT]
 //
 // --press feeds controller input from a script; see host.hpp.
+#include <atomic>
 #include <cinttypes>
 #include <cstdio>
 #include <memory>
+#include <mutex>
 
 #include "ultramodern/ultramodern.hpp"
 #include "ultramodern/config.hpp"
@@ -56,10 +58,42 @@ ultramodern::renderer::WindowHandle create_window(ultramodern::gfx_callbacks_t::
     return reinterpret_cast<ultramodern::renderer::WindowHandle>(&dummy_window);
 }
 
-void queue_samples(int16_t*, size_t) {}
-size_t get_frames_remaining() { return 0; }
+// There is no audio device; a clock plays the part of one, so that the
+// game is asked for audio at the rate a device would consume it.
+std::mutex audio_mutex;
+uint32_t audio_rate = 22050;
+double audio_frames_waiting = 0.0;
+uint32_t audio_last_ms = 0;
+std::atomic<uint64_t> audio_buffers{ 0 };
+
+void audio_consume() { // audio_mutex held
+    uint32_t now = re2::now_ms();
+    audio_frames_waiting -= (now - audio_last_ms) * (audio_rate / 1000.0);
+    if (audio_frames_waiting < 0.0) {
+        audio_frames_waiting = 0.0;
+    }
+    audio_last_ms = now;
+}
+void queue_samples(int16_t*, size_t sample_count) {
+    re2::audio_buffer_received(sample_count / 2);
+    ++audio_buffers;
+    std::lock_guard lock{ audio_mutex };
+    audio_consume();
+    audio_frames_waiting += sample_count / 2;
+}
+size_t get_frames_remaining() {
+    std::lock_guard lock{ audio_mutex };
+    audio_consume();
+    return (size_t)audio_frames_waiting;
+}
 void set_frequency(uint32_t freq) {
     printf("[audio] output frequency %" PRIu32 " Hz\n", freq);
+    std::lock_guard lock{ audio_mutex };
+    audio_rate = freq;
+    re2::audio_set_rate(freq);
+}
+void audio_report() {
+    printf("[audio] %" PRIu64 " buffers queued by the game\n", audio_buffers.load());
 }
 
 void poll_input() {}
@@ -88,7 +122,7 @@ int main(int argc, char** argv) {
     if (!host::register_game(options)) {
         return 1;
     }
-    host::start_watchdog(options, nullptr);
+    host::start_watchdog(options, audio_report);
 
     recomp::Configuration cfg = host::base_configuration();
     cfg.renderer_callbacks = { .create_render_context = create_render_context };
@@ -105,6 +139,7 @@ int main(int argc, char** argv) {
     };
     cfg.gfx_callbacks = { .create_gfx = nullptr, .create_window = create_window, .update_gfx = nullptr };
 
+    re2::start_audio_pacer(get_frames_remaining);
     host::start_game_when_ready();
     recomp::start(cfg);
     return 0;

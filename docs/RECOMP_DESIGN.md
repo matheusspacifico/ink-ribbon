@@ -316,6 +316,19 @@ waits for two retraces before starting the game. Without it the windowed
 build, whose renderer takes longer to come up, crashed in the game's first
 VI call, and the headless build only worked by timing.
 
+**The audio interrupt.** The runtime posts `OS_EVENT_AI` once per retrace,
+which works for games that ask `osAiGetLength` how much to produce. This
+game's MusyX driver produces one fixed 192-frame buffer per event and
+nothing else (ROM_NOTES, "Audio"), so at 60 events a second it delivered
+about half of what a 22050 Hz output plays. `osSetEventMesg` is therefore
+ours too (`re2_osSetEventMesg`, `src/game/audio.cpp`): the AI registration
+is kept on the host and not passed to the runtime, and a host thread posts
+the event whenever less than about 50 ms of audio is waiting to be played,
+with at most two events unanswered. That reproduces the console's rate
+from the consumer's side, whatever the consumer is: SDL's queue in the
+windowed build, a clock in the headless one, the 3DS's audio channel
+later.
+
 Two more replacements are not libultra at all: `idle_loop` (the idle
 thread's endless loop) becomes ultramodern's `pause_self`, and the `break`
 after `boot_main` in the entry code becomes a return.
