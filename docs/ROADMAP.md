@@ -3,15 +3,16 @@
 Each phase ends with something observable. Do not start a phase before the
 previous one's exit test passes.
 
-## Phase 0 - Project setup (current)
+## Phase 0 - Project setup (done)
 
 - [x] Repository structure, documentation, legal boundaries
 - [x] Environment check script, ROM verification
 - [x] Install missing tools (`tools/check_env.sh` passes)
 - [x] License: GPL-3.0 (required by linking N64ModernRuntime)
-- [ ] Build and run a libctru hello-world on the real Old 3DS via `3dslink`
+- [x] Build and run a libctru hello-world on the real Old 3DS via `3dslink`
+      (`tools/hello3ds/`, run on an Old 3DS XL, December 2026)
 
-## Phase 1 - Understand the ROM
+## Phase 1 - Understand the ROM (done)
 
 Answer, with evidence, in `docs/ROM_NOTES.md`:
 
@@ -32,7 +33,7 @@ blobs are carried through as binary, because current zlib does not reproduce
 17 of the 35 bit for bit. Recompressing from the rebuilt code is not needed
 for Phase 2.
 
-## Phase 2 - Recompile on the PC
+## Phase 2 - Recompile on the PC (current)
 
 Get the game running on desktop first, with stock N64ModernRuntime and RT64,
 where debugging is easy. This separates "the recompilation is wrong" from

@@ -42,8 +42,14 @@ before designing ours.
 - CPU: ARM11 MPCore, 268 MHz, ARMv6K, VFPv2, no NEON. 32-bit: N64Recomp's
   64-bit register context costs real time here.
 - Memory: 64 MB for a `.3dsx` under the Homebrew Launcher; an installed CIA
-  can request about 80 MB. The ROM is 64 MiB, so **it can never be loaded
-  whole**; cartridge reads must be served from a file on SD.
+  can request about 80 MB **(verify)**. Measured with `tools/hello3ds` on an
+  Old 3DS XL: the application region is 65536 KiB, and libctru's default
+  startup splits all of it into a 32616 KiB heap and a 32768 KiB linear heap
+  (the linear heap is what GPU textures and command buffers need). That
+  split is a libctru default the program can override, and it will have to
+  be chosen deliberately once the size of the recompiled code is known. The
+  ROM is 64 MiB, so **it can never be loaded whole**; cartridge reads must
+  be served from a file on SD.
 - GPU: PICA200. Vertex shaders (picasso), no fragment shaders; pixel work is
   a fixed chain of 6 TEV combiner stages. N64 combiner modes must be mapped
   onto that. Top screen 400x240.

@@ -47,6 +47,9 @@ __pycache__/
 .splat/
 .splache
 
+# Logs copied off the console for analysis (sdmc:/3ds/ink-ribbon/log.txt)
+/logs/
+
 # Editor / OS / AI tooling
 .vscode/
 .idea/

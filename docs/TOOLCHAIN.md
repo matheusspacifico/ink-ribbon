@@ -64,6 +64,15 @@ It needs CMake 3.20+ and a C++20 compiler, both already covered above.
   always pass `-a`. Receiving stdout back from the console (`3dslink -s`)
   needs inbound connections to WSL, which requires mirrored networking mode
   or a Windows port forward.
+- **Smoke test:** `tools/hello3ds/build.sh` builds
+  `build/hello3ds/hello3ds.3dsx`, a libctru program that only opens the log
+  and prints the console model and memory. Use it to check the toolchain and
+  the `3dslink` path after any environment change.
+- **Log file:** anything using `platform/3ds/log.c` writes
+  `sdmc:/3ds/ink-ribbon/log.txt` and keeps the previous run as
+  `log.prev.txt`. Copy them off with FTPD into `logs/` in the repository
+  (git-ignored) to have them analysed. Lines are flushed one by one, so do
+  not log from per-frame code.
 - **Crash dumps:** enable Luma3DS exception handlers (hold Select on boot);
   dumps land in `sdmc:/luma/dumps/arm11/` and can be decoded against the ELF.
 - **Emulator (fast iteration only):** Azahar, installed on the Windows side.

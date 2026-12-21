@@ -25,6 +25,7 @@ tools/check_env.sh     # which tools are installed / missing
 tools/verify_rom.sh    # check the ROM hash
 tools/build_split.sh   # expand ROM, splat split, reassemble, compare (Phase 1 test)
 tools/build_split.sh --no-split   # reassemble the existing asm/ only
+tools/hello3ds/build.sh   # 3DS smoke test -> build/hello3ds/hello3ds.3dsx
 ```
 
 `build_split.sh` must end with two `ok:` lines after any change to
@@ -57,8 +58,10 @@ No game build exists yet. When one is added, document the commands here.
 ## Layout
 
 `config/` recomp and splat configuration · `docs/` documentation ·
-`rom/` user ROM (ignored) · `tools/` scripts · planned: `src/`, `platform/`,
-`lib/` (submodules). Ignored outputs: `generated/`, `asm/`, `assets/`, `build/`.
+`rom/` user ROM (ignored) · `tools/` scripts · `platform/3ds/` 3DS-side code
+(so far only the SD-card logger) · `logs/` console logs the user copies in
+for analysis (ignored; read `logs/log.txt` when asked about a run) ·
+planned: `src/`, `lib/` (submodules). Ignored outputs: `generated/`, `asm/`, `assets/`, `build/`.
 
 ## Conventions
 
