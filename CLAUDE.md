@@ -23,9 +23,15 @@ Read before working: `docs/ARCHITECTURE.md` (stack and hardware limits),
 ```sh
 tools/check_env.sh     # which tools are installed / missing
 tools/verify_rom.sh    # check the ROM hash
+tools/build_split.sh   # expand ROM, splat split, reassemble, compare (Phase 1 test)
+tools/build_split.sh --no-split   # reassemble the existing asm/ only
 ```
 
-No build exists yet. When one is added, document the commands here.
+`build_split.sh` must end with two `ok:` lines after any change to
+`config/splat.yaml`, `config/symbol_addrs.txt` or `tools/decompress_rom.py`.
+splat reads the *expanded* image (`build/*.expanded.z64`: cartridge plus
+inflated code at ROM 0x4000000+), not the cartridge; see `docs/ROM_NOTES.md`.
+No game build exists yet. When one is added, document the commands here.
 
 ## How to work in this repo
 
@@ -52,7 +58,7 @@ No build exists yet. When one is added, document the commands here.
 
 `config/` recomp and splat configuration · `docs/` documentation ·
 `rom/` user ROM (ignored) · `tools/` scripts · planned: `src/`, `platform/`,
-`lib/` (submodules). Ignored outputs: `generated/`, `asm/`, `build/`.
+`lib/` (submodules). Ignored outputs: `generated/`, `asm/`, `assets/`, `build/`.
 
 ## Conventions
 

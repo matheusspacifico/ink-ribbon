@@ -4,7 +4,7 @@ A work-in-progress static recompilation of the Nintendo 64 version of
 *Resident Evil 2* for the Nintendo 3DS family, with the original ("Old") 3DS
 as the primary target.
 
-**Status: project setup. Nothing boots yet.** See [docs/ROADMAP.md](docs/ROADMAP.md).
+**Status: ROM analysis (Phase 1). Nothing boots yet.** See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## What this is
 
@@ -40,6 +40,7 @@ There is no build yet.
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) - how the port is put together
 - [docs/ROADMAP.md](docs/ROADMAP.md) - phases, and the risks that could stop it
+- [docs/ROM_NOTES.md](docs/ROM_NOTES.md) - what has been learned about the ROM, with evidence
 - [docs/TOOLCHAIN.md](docs/TOOLCHAIN.md) - required tools and how to install them
 - [docs/LEGAL.md](docs/LEGAL.md) - what may and may not be committed
 - [CLAUDE.md](CLAUDE.md) - instructions for AI coding agents working here

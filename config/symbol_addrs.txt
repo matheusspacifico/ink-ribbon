@@ -1,0 +1,19 @@
+// Names we assign. Format: https://github.com/ethteck/splat/wiki/Adding-Symbols
+// Each one is justified in docs/ROM_NOTES.md. Addresses are virtual.
+
+// boot segment
+entrypoint = 0x80000480; // type:func
+boot_main = 0x80000520; // type:func
+boot_load_main_segment = 0x80000598; // type:func
+overlay_table_entry = 0x80001180; // type:func
+file_table_init = 0x80004954; // type:func
+osInitialize = 0x800070C0; // type:func
+osMapTLBRdb = 0x80007EF0; // type:func
+overlay_table = 0x80012150;
+
+// main segment
+main_start = 0x8004D344; // type:func
+overlay_inflate = 0x8004CBF4; // type:func
+rom_read = 0x800888EC; // type:func
+audio_build_rsp_task = 0x800A2E40; // type:func
+overlay_descriptors = 0x8010B2E0;

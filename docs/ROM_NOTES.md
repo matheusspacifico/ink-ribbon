@@ -1,0 +1,337 @@
+# ROM notes
+
+Findings about `rom/baserom.us.rev1.z64` (Resident Evil 2, USA Rev 1, SHA-1
+`62ec19bead748c12d38f6c5a7ab0831edbd3d44b`), in our own words, each with how
+it was determined. Addresses are `0x80XXXXXX` (virtual) or `ROM 0xXXXXXX`
+(offset in the cartridge image). Anything not checked against the ROM is
+marked **(verify)**.
+
+"Expanded image" means the output of `tools/decompress_rom.py`: the cartridge
+followed by all inflated code at ROM 0x4000000 and up. Those offsets do not
+exist on the cartridge.
+
+## Summary: answers to the Phase 1 questions
+
+| Question | Answer |
+| --- | --- |
+| Where is the code? | A 78 KiB uncompressed boot segment (libultra, zlib, loaders) at ROM 0x1000. Everything else is in a 66-entry overlay table: one 1.1 MiB main segment and 34 overlays. |
+| Compressed? | Yes. All code outside the boot segment is zlib-compressed. |
+| Relocated at run time? | Yes, in one case: 28 overlays can be loaded at a second address. The game does this with precomputed byte-patch lists, not ELF-style relocations. Everything else is linked at fixed addresses. |
+| TLB? | Not used by the game. All code and data addresses are KSEG0. The only TLB write is libultra's debug-port mapping. |
+| libultra version | 2.0I, GCC build (libgultra), final-ROM variant. |
+| Graphics microcode | F3DEX2.Rej fifo 2.06 and S2DEX2 fifo 2.06 are the two the code points at. Five more are linked but not referenced by address. |
+| Audio microcode | Factor 5 MusyX (v1 layout), text embedded in the main segment. |
+| FMV | MPEG-1 video streams decoded with five custom RSP tasks. |
+| Files | One table at ROM 0xC8624: 8091 slots of (offset, size); each file is followed by an 8-byte trailer giving its storage method and unpacked size. |
+
+## Header and boot
+
+- Header: entry point `0x80000480`, game code `NREE`, revision 1. Read from
+  ROM 0x00-0x3F.
+- IPL3 (ROM 0x40-0xFFF) has MD5 `e24dd796b2fa16511521139d28c8356b`. This is
+  believed to be the CIC-6102 boot code **(verify)**; consistent with that,
+  ROM 0x1000 is loaded to the header entry point without an offset: the
+  first instructions at ROM 0x1000 set up the stack and clear a BSS range,
+  which only makes sense if they run at `0x80000480`.
+- Build identifiers: the string `RE.093099.1542` at ROM 0x12150 and
+  `Tue Sep 28 02:31:44 1999` in the file table header.
+
+## Memory map of code
+
+Determined from the overlay table (below), the BSS-clear loops in the boot
+code, and a byte-exact rebuild of every segment at these addresses.
+
+| Range | Contents |
+| --- | --- |
+| `0x80000480`-`0x800138A0` | boot segment (ROM 0x1000-0x14420): text to `0x800115C0`, then rodata/data |
+| `0x800138A0`-`0x80018A80` | boot BSS (cleared by the entry code) |
+| `0x80018A80`-`0x80136D90` | main segment (table entry 1) |
+| `0x80136D90`-`0x8015B030` | main BSS (cleared by the boot loader before jumping to main) |
+| `0x8015B030`-`0x80161CF0` | overlay 3, resident: main refers to its symbols directly |
+| `0x80161CF0`-`0x8016E880` | slot A: one of overlays 11-38 |
+| `0x8016E880`-`0x8017B410` | slot B: overlay 7, or a relocated copy of one of overlays 11-38 |
+| `0x8017B410`-`0x801899F0` | slot C: one of overlays 2, 4, 5, 10 |
+
+The initial stack pointer is `0x803FFFF0` (first instruction of the entry
+code), so the boot code assumes 4 MB of RDRAM. Expansion Pak use has not been
+examined yet.
+
+### Boot sequence
+
+Read from the disassembly of the boot segment.
+
+1. Entry code at `0x80000480` clears boot BSS and calls `0x80000520`.
+2. `0x80000520` calls `osInitialize` (`0x800070C0`) and then the loader at
+   `0x80000598`.
+3. The loader looks up overlay table entry 1, reads its compressed bytes
+   from the cartridge into RAM just above main's BSS (`0x8015B030`, rounded
+   up to 8), inflates them to the entry's start address, clears main BSS and
+   jumps to `0x8004D344` inside main.
+
+The boot segment stays resident: main and the overlays call its libultra and
+zlib functions directly (for example `jal 0x80001180` from main).
+
+## Overlay table
+
+- Location: ROM 0x12CD0 (`0x80012150`), inside the boot segment's data. It
+  starts with the 16-byte magic `OVERLAYTABLENUMC`.
+- Entries are 16 bytes, big-endian: cartridge address (`0xB0000000` + ROM
+  offset), stored size, start address, end address. The function at
+  `0x80001180` returns `table + index * 16`, so the magic is "entry 0" and
+  real entries start at index 1.
+- Entries 1-66 are data. Entry 67 is a terminator whose size field is
+  `0xCDCDCDCD`; its address field, ROM 0xC8624, is the file table (below).
+- Stored blobs are packed back to back from ROM 0x14420 to ROM 0xC8624, each
+  starting on an even offset.
+
+| Entries | Stored as | Meaning |
+| --- | --- | --- |
+| 1 | zlib | main segment, `0x80018A80` |
+| 2, 4, 5, 10 | zlib | slot C overlays |
+| 3 | zlib | resident overlay at `0x8015B030` |
+| 7 | zlib | overlay linked for slot B |
+| 6, 8, 9 | size 0 | empty |
+| 11-38 | zlib | slot A overlays (28) |
+| 39-66 | patch list | relocation of overlays 11-38 to slot B (28) |
+
+How determined: every zlib entry inflates with no trailing bytes to exactly
+`end - start` bytes (`tools/decompress_rom.py` checks this on every run).
+Overlay sizes range from 0x1D0 to 0xE5E0 bytes. Which overlay is which game
+module has not been worked out.
+
+### Compression
+
+- Standard zlib streams (header bytes `68 DE`: deflate, 16 KiB window,
+  "maximum compression" level flag).
+- The decompressor is zlib itself, linked into the boot segment: its error
+  strings ("invalid stored block lengths", "incorrect header check", ...) are
+  at ROM 0x12160 onward. The wrapper used for overlays is at `0x8004CBF4` in
+  main; it calls the boot segment's inflate functions with the entry's
+  address, size and destination.
+- Recompressing the inflated data with current zlib (1.3, level 9, window 14)
+  reproduces 18 of the 35 blobs byte for byte; the other 17, including main,
+  differ. The original was presumably made with a zlib 1.0.x-era deflate
+  **(verify)**.
+
+### Run-time relocation (slot B copies)
+
+Overlays 11-38 are linked at `0x80161CF0`. Two of them can be in memory at
+once; the second goes to `0x8016E880` (exactly `0xCB90` higher, the size of
+the largest one, overlay 11).
+
+- Entry `n + 28` (39-66) belongs to overlay `n` (11-38): same memory size,
+  start address `0x8016E880`. Its stored data is a list of 4-byte records:
+  `u16` offset delta, `u8` new byte, `u8` zero.
+- The code that applies it is in main around `0x80032A68`-`0x80032AE4`: it
+  inflates the overlay to the slot B address, reads the patch list from the
+  cartridge with the ROM read function `0x800888EC`, then walks the records
+  doing `position += delta; image[position] = byte`.
+- Checked by applying the patches ourselves: every changed 32-bit word is a
+  jump target, a 32-bit pointer, or a `lui`/`addiu`-style half, moved by
+  `0xCB90`. The patched images disassemble and reassemble byte-exactly when
+  linked at `0x8016E880` (segments `ovlNN_b` in `config/splat.yaml`).
+
+For recompilation each of these overlays is therefore two fixed-address
+sections, and the bytes that differ between the pair mark every relocation
+site in them.
+
+### Overlay descriptors in main
+
+A table at `0x8010B2E0` in main has 8-byte records whose first byte is an
+overlay table index and whose second word is an entry function; the loaders
+at `0x8004CC5C`, `0x8004CCA8` and `0x8004CD08` index it, load the overlay and
+call or register that function. Not fully mapped yet.
+
+## TLB
+
+Searched all disassembled code (boot, main, every overlay) for TLB
+instructions. There are three, all in the boot segment's libultra:
+
+- `0x80007F28` `tlbwi`, in the function at `0x80007EF0`, called once from
+  `osInitialize`. It writes one entry (index 31) mapping `0xC0000000`; this
+  is libultra's `osMapTLBRdb` debug-port mapping.
+- `0x8000E884` `tlbp` and `0x8000E8A4` `tlbr`, in a probe routine used for
+  virtual-to-physical conversion.
+
+No overlay or main address is outside KSEG0, so recompiled code needs no TLB
+emulation.
+
+## libultra
+
+Version **2.0I**, GCC-built (libgultra), compiled with `_FINALROM`.
+
+How determined, by comparing the function at `0x800070C0` with the
+version-conditional source of `osInitialize` in the ultralib project
+(<https://github.com/decompals/ultralib>, `src/os/initialize.c`):
+
+- It follows the pre-2.0J path: it calls `osMapTLBRdb`, then reads the clock
+  rate from the ROM header with a raw PI read at offset 4, and it has neither
+  the PI speed-parameter setup nor the AI register writes that 2.0J added.
+- The exception handler indexes a hardware interrupt table with one word per
+  entry (`0x80000A1C`-`0x80000A30`), the pre-2.0J layout.
+- It stores 1 to a global first thing (`__osFinalrom`), which only the
+  `_FINALROM` build does.
+- The code is GCC output (64-bit arithmetic through libgcc helpers, `addu`
+  register moves), and libgultra first shipped with 2.0I.
+
+libultra lives entirely in the boot segment (`0x80000480`-`0x800115C0`, 242
+functions as split) together with zlib. Individual functions are not named
+yet. Assert file names such as `epirawread.c`, `sirawdma.c` and `sprawdma.c`
+are present in its rodata.
+
+## RSP microcode
+
+### Where it is
+
+| Address | Size | What |
+| --- | --- | --- |
+| `0x80018A80` | 0xD0 | rspboot. Every task uses it as its boot microcode with size 0xD0 |
+| `0x80018B50`-`0x8001B740` | 0x2BF0 | graphics text, not referenced by address |
+| `0x8001B740`-`0x8001F7C0` | 0x4080 | graphics text; S2DEX2 fifo starts here |
+| `0x8001F7C0`-`0x800241E0` | 0x4A20 | graphics text; F3DEX2.Rej fifo starts here |
+| `0x80031460`-`0x80031A20` | 0x5C0 | FMV task "resize", embedded between C functions in main |
+| `0x800B2700`-`0x800B3640` | 0xF40 | audio microcode, embedded between C functions in main |
+| `0x80184060`-`0x80184AC0` | 0xA60 | four FMV tasks at the end of overlay 2's text |
+
+Main's first 0xB760 bytes are RSP text, not CPU code; C code starts at
+`0x800241E0`. The embedded blobs were found because they contain RSP-only
+instructions (vector unit and coprocessor 2 loads) and are pointed at by
+task structures. They are declared as binary blobs in `config/splat.yaml`
+so that nothing downstream tries to recompile them as CPU code.
+
+### Graphics
+
+Identification strings in main's data (expanded image, main offset in
+brackets):
+
+- `RSP SW Version: 2.0H, 02-12-97` [0xA22B0]
+- `S2DEX 1.06` [0xA2979], `F3DEX 1.23` [0xA3240]
+- `S2DEX fifo 2.06` [0xA2D38], `F3DEX fifo 2.06` [0xA38C8],
+  `F3DEX.Rej fifo 2.06` [0xA3CE8], `F3DEX.Rej xbus 2.06` [0xA40F8],
+  `S2DEX xbus 2.06` [0xA4508] (the 2.xx `F3DEX`/`S2DEX` strings are what
+  Nintendo's F3DEX2/S2DEX2 report)
+
+Only two text/data pairs are referenced by code:
+
+- text `0x8001B740` + data `0x800BB680`: the S2DEX2 fifo string sits 0x138
+  into that data block. Set at `0x80024D78` and `0x800255AC`.
+- text `0x8001F7C0` + data `0x800BC630`: the F3DEX2.Rej fifo string sits
+  0x138 into that data block. Set at `0x80025140`.
+
+So the game renders with **F3DEX2.Rej** (3D) and **S2DEX2** (2D,
+presumably the backgrounds **(verify)**), both 2.06 fifo. Whether the other
+five are reachable some other way (for example the xbus variants through a
+debug option; the strings `XBUS` and `FIFO` exist in main's rodata) is not
+known **(verify)**. For the renderer this means F3DEX2-family display lists
+plus S2DEX2 object/background commands; check rt64-3ds for both.
+
+### Audio
+
+MusyX, first-generation task layout.
+
+- The audio task is built at `0x800A2E40`: type 2, text `0x800B2700`, data
+  `0x80136B50` (size 0x800).
+- The data block has `0x00000001` at offset 0x10, which is the test
+  mupen64plus-rsp-hle uses to select its MusyX v1 implementation
+  (`hle.c`, `try_audio_task_detection`; that source lists this game).
+- A string `N64 RSP mixer V1.1` is at `0x800BA688`.
+- Hand-written MIPS assembly for sample processing sits at the end of main's
+  text (around `0x800B63B4`-`0x800B68C0`); it contains 8 bytes of inline
+  data at `0x800B6468` addressed with a `bltzal` trick.
+
+### FMV
+
+Five static task structures at `0x80133150`-`0x80133290` in main (type 1,
+flags 4, rspboot, text size 0x1000, data size 0x80):
+
+| Task struct | Text | Data | Sum of first 256 text bytes | mupen64plus-rsp-hle name |
+| --- | --- | --- | --- | --- |
+| `0x80133150` | `0x80184060` (ovl 2) | `0x80134298` | 0x39C1 | not recognised |
+| `0x80133190` | `0x80184470` (ovl 2) | `0x80134298` | 0x3B44 | `decode_video_frame_task` |
+| `0x801331D0` | `0x801847E0` (ovl 2) | `0x80134318` | 0x42E5 | not recognised |
+| `0x80133210` | `0x80184970` (ovl 2) | `0x80134318` | 0x3D84 | `fill_video_double_buffer_task` |
+| `0x80133250` | `0x80031460` (main) | `0x80134398` | 0x450F | `resize_bilinear_task` |
+
+The sums are the identification method in mupen64plus-rsp-hle's `hle.c`;
+three of our five match its Resident Evil 2 cases, implemented in its
+`re2.c` (GPL-2.0-or-later). The other two have no HLE there and would need
+recompiling or reverse engineering. The code that submits these tasks is at
+`0x8009EA48`-`0x8009F278` in main.
+
+The video data itself: several large files in the file table begin with
+`00 00 01 B3`, the MPEG-1/2 sequence header start code, followed by size
+fields that read as 240x120 at 30 frames per second. So FMV is MPEG
+video with RSP-assisted decoding, and overlay 2 is at least partly the movie
+player.
+
+main also contains the IJG JPEG library (its message table and the
+`Copyright (C) 1994, Thomas G. Lane` string are in rodata), a CPU decoder.
+
+## Files on the cartridge
+
+### File table
+
+- Located through overlay table entry 67: the function at `0x80004954`
+  calls the entry lookup with index 0x43, takes the address field
+  (ROM 0xC8624), reads 0x28 bytes of header, then allocates and reads
+  `count * 8 + 0x28` bytes.
+- Header (0x28 bytes): `u32` slot count = 0x1F9B (8091); `u32` zero; 28
+  bytes of build date text; `u32` 10.
+- Then `count` entries of `u32` offset, `u32` stored size. Offsets are
+  relative to the table start (ROM 0xC8624). An offset of `0xFFFFFFFF` is an
+  empty slot (113 of them; 7978 files exist).
+- The table ends at ROM 0xD8324, where the first file starts. File data runs
+  to ROM 0x3FD0DF6; the rest of the cartridge is zero. Files are addressed
+  by slot number; no names are stored.
+
+### Per-file trailer
+
+After each file's stored bytes, at the next even offset, are 8 bytes:
+`u16` method, `u16` zero, `u32` unpacked size.
+
+| Method | Files | Meaning | Checked how |
+| --- | --- | --- | --- |
+| 0x0001 | 2860 | stored | unpacked size equals stored size in all |
+| 0x0010 | 4852 | zlib | all inflate to exactly the unpacked size |
+| 0x0002 | 256 | unknown packing, small files (0x4F -> 0x50 typical) | sizes only **(verify)** |
+| 0x0004 | 10 | unknown packing | sizes only **(verify)** |
+
+The game-side code that reads the trailer and dispatches on the method has
+not been located yet.
+
+### Contents seen so far
+
+From the first bytes of the unpacked data only:
+
+- 1257 stored files are JFIF JPEG images (`FF D8 FF E0 .. "JFIF"`),
+  almost certainly the pre-rendered backgrounds **(verify)**.
+- MPEG video streams (see FMV).
+- Slot 1983 is the largest file (9.0 MB, stored) and looks like 16-bit PCM
+  sample data **(verify)**.
+
+## Splitting and rebuilding
+
+- `tools/decompress_rom.py` writes the expanded image and re-checks the
+  overlay table facts above on each run.
+- `config/splat.yaml` splits it: boot, the compressed region and the file
+  area as binary, then main and 62 code segments (34 overlays plus the 28
+  slot B copies).
+- `tools/build_split.sh` reassembles and links everything and compares.
+
+Result: the rebuilt image is identical to the expanded image, and its first
+64 MiB has the cartridge SHA-1. That proves every code segment disassembles
+and relinks byte-exactly at the addresses above.
+
+What this does not do: regenerate the compressed blobs from the rebuilt
+code. The cartridge region still takes ROM 0x14420-0xC8624 as an opaque
+binary. Closing that loop needs a deflate implementation that reproduces the
+original output (see Compression); it is not needed for recompilation.
+
+Known weak spots in the split:
+
+- Overlay text/data boundaries are a heuristic (end of the last function
+  return). Everything after is treated as data; rodata and BSS inside
+  overlays are not separated.
+- main's rodata/data is one block from `0x800B68C0`; splat suggests many
+  file splits that have not been applied.
+- No functions are named apart from the handful in `config/symbol_addrs.txt`.

@@ -1,0 +1,783 @@
+# splat configuration for Resident Evil 2 (N64, USA Rev 1).
+#
+# This does NOT describe the cartridge image directly. Almost all code on the
+# cartridge is zlib-compressed, so tools/decompress_rom.py first writes an
+# "expanded" image: the untouched 64 MiB cartridge followed by every inflated
+# code segment (ROM 0x4000000 and up). splat splits that image.
+# tools/build_split.sh runs the whole round trip and checks it.
+# See docs/ROM_NOTES.md for how each address here was determined.
+#
+# Overlay names are overlay-table indices (ovl11 = entry 11). ovlNN_b is the
+# same overlay after the game's byte-patch relocation to the second slot.
+# exclusive_ram_id groups overlays that occupy the same RAM and therefore
+# never coexist: slot_a 0x80161CF0, slot_b 0x8016E880, slot_c 0x8017B410.
+name: Resident Evil 2 (USA, Rev 1) - expanded image
+# SHA-1 of the image written by tools/decompress_rom.py, not of the cartridge.
+sha1: a5932d88efecf6071d6e632130381a83cde8138e
+options:
+  basename: re2
+  base_path: ..
+  target_path: build/baserom.us.rev1.expanded.z64
+  platform: n64
+  compiler: KMC
+
+  asm_path: asm
+  src_path: src
+  build_path: build
+  asset_path: assets
+  cache_path: .splache
+  ld_script_path: build/re2.ld
+  undefined_funcs_auto_path: build/undefined_funcs_auto.txt
+  undefined_syms_auto_path: build/undefined_syms_auto.txt
+  generated_asm_macros_directory: build/include
+  symbol_addrs_path:
+    - config/symbol_addrs.txt
+
+  o_as_suffix: True
+  mips_abi_float_regs: o32
+  find_file_boundaries: True
+  header_encoding: ASCII
+  string_encoding: ASCII
+  data_string_encoding: ASCII
+  ld_use_symbolic_vram_addresses: False
+  rodata_string_guesser_level: 2
+  data_string_guesser_level: 2
+
+segments:
+  - name: header
+    type: header
+    start: 0x0
+
+  - name: ipl3
+    type: bin
+    start: 0x40
+
+  - name: boot
+    type: code
+    start: 0x1000
+    vram: 0x80000480
+    bss_size: 0x51E0
+    subsegments:
+      - [0x1000, asm]
+      - [0x12150, rodata]
+      - { start: 0x14420, type: bss, vram: 0x800138A0 }
+
+  - name: code_compressed
+    type: bin
+    start: 0x14420
+
+  - name: file_table
+    type: bin
+    start: 0xC8624
+    subalign: 4
+
+  - name: files
+    type: bin
+    start: 0xD8324
+    subalign: 4
+
+  - name: main
+    type: code
+    start: 0x4000000
+    vram: 0x80018A80
+    bss_size: 0x242A0
+    subalign: 8
+    subsegments:
+      # RSP microcode text linked ahead of the C code (see ROM_NOTES).
+      - [0x4000000, textbin, rsp/rspboot]
+      - [0x40000D0, textbin, rsp/gfx_group0]      # not referenced by address
+      - [0x4002CC0, textbin, rsp/gfx_s2dex2_fifo] # S2DEX2 2.06 text starts here
+      - [0x4006D40, textbin, rsp/gfx_f3dex2_rej_fifo]
+      - [0x400B760, asm]
+      # RSP text embedded between C objects: must not be treated as CPU code.
+      - [0x40189E0, textbin, rsp/fmv_resize]      # 0x80031460
+      - [0x4018FA0, asm]
+      - [0x4099C80, textbin, rsp/audio_musyx]     # 0x800B2700
+      - [0x409ABC0, asm]
+      # 8 bytes of inline data in hand-written assembly (0x800B6468).
+      - [0x409D9E8, textbin, main_800B6468]
+      - [0x409D9F0, asm]
+      - [0x409DE40, rodata]
+      - { start: 0x411E310, type: bss, vram: 0x80136D90 }
+
+  - name: ovl03
+    type: code
+    start: 0x411E310
+    vram: 0x8015B030
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x411E310, asm]
+      - [0x41236F0, data]
+
+  - name: ovl02
+    type: code
+    start: 0x4124FD0
+    vram: 0x8017B410
+    exclusive_ram_id: slot_c
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x4124FD0, asm]
+      - [0x412DC20, textbin, ovl02_rsp_text]
+      - [0x412E680, data]
+
+  - name: ovl04
+    type: code
+    start: 0x4131070
+    vram: 0x8017B410
+    exclusive_ram_id: slot_c
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x4131070, asm]
+      - [0x4135E50, data]
+
+  - name: ovl05
+    type: code
+    start: 0x413F650
+    vram: 0x8017B410
+    exclusive_ram_id: slot_c
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x413F650, asm]
+      - [0x4142020, data]
+
+  - name: ovl07
+    type: code
+    start: 0x4144850
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x4144850, asm]
+      - [0x4147740, data]
+
+  - name: ovl10
+    type: code
+    start: 0x4148350
+    vram: 0x8017B410
+    exclusive_ram_id: slot_c
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x4148350, asm]
+      - [0x414B2B0, data]
+
+  - name: ovl11
+    type: code
+    start: 0x414B850
+    vram: 0x80161CF0
+    exclusive_ram_id: slot_a
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x414B850, asm]
+      - [0x4157840, data]
+
+  - name: ovl12
+    type: code
+    start: 0x41583E0
+    vram: 0x80161CF0
+    exclusive_ram_id: slot_a
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x41583E0, asm]
+      - [0x415D370, data]
+
+  - name: ovl13
+    type: code
+    start: 0x415D6C0
+    vram: 0x80161CF0
+    exclusive_ram_id: slot_a
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x415D6C0, asm]
+      - [0x4161DD0, data]
+
+  - name: ovl14
+    type: code
+    start: 0x41620D0
+    vram: 0x80161CF0
+    exclusive_ram_id: slot_a
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x41620D0, asm]
+      - [0x4168AA0, data]
+
+  - name: ovl15
+    type: code
+    start: 0x4169150
+    vram: 0x80161CF0
+    exclusive_ram_id: slot_a
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x4169150, asm]
+      - [0x416D350, data]
+
+  - name: ovl16
+    type: code
+    start: 0x416D7D0
+    vram: 0x80161CF0
+    exclusive_ram_id: slot_a
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x416D7D0, asm]
+      - [0x4172A30, data]
+
+  - name: ovl17
+    type: code
+    start: 0x4173030
+    vram: 0x80161CF0
+    exclusive_ram_id: slot_a
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x4173030, asm]
+      - [0x4178F10, data]
+
+  - name: ovl18
+    type: code
+    start: 0x4179390
+    vram: 0x80161CF0
+    exclusive_ram_id: slot_a
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x4179390, asm]
+      - [0x417A390, data]
+
+  - name: ovl19
+    type: code
+    start: 0x417A430
+    vram: 0x80161CF0
+    exclusive_ram_id: slot_a
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x417A430, asm]
+      - [0x417DAD0, data]
+
+  - name: ovl20
+    type: code
+    start: 0x417DC90
+    vram: 0x80161CF0
+    exclusive_ram_id: slot_a
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x417DC90, asm]
+      - [0x4183DD0, data]
+
+  - name: ovl21
+    type: code
+    start: 0x4184280
+    vram: 0x80161CF0
+    exclusive_ram_id: slot_a
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x4184280, asm]
+      - [0x4185D50, data]
+
+  - name: ovl22
+    type: code
+    start: 0x41860B0
+    vram: 0x80161CF0
+    exclusive_ram_id: slot_a
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x41860B0, asm]
+      - [0x418A430, data]
+
+  - name: ovl23
+    type: code
+    start: 0x418ACE0
+    vram: 0x80161CF0
+    exclusive_ram_id: slot_a
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x418ACE0, asm]
+      - [0x418EFE0, data]
+
+  - name: ovl24
+    type: code
+    start: 0x418F6A0
+    vram: 0x80161CF0
+    exclusive_ram_id: slot_a
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x418F6A0, asm]
+
+  - name: ovl25
+    type: code
+    start: 0x418F870
+    vram: 0x80161CF0
+    exclusive_ram_id: slot_a
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x418F870, asm]
+      - [0x4190B50, data]
+
+  - name: ovl26
+    type: code
+    start: 0x4190CC0
+    vram: 0x80161CF0
+    exclusive_ram_id: slot_a
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x4190CC0, asm]
+      - [0x4196130, data]
+
+  - name: ovl27
+    type: code
+    start: 0x41963D0
+    vram: 0x80161CF0
+    exclusive_ram_id: slot_a
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x41963D0, asm]
+      - [0x41983D0, data]
+
+  - name: ovl28
+    type: code
+    start: 0x41985F0
+    vram: 0x80161CF0
+    exclusive_ram_id: slot_a
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x41985F0, asm]
+      - [0x419F660, data]
+
+  - name: ovl29
+    type: code
+    start: 0x419F980
+    vram: 0x80161CF0
+    exclusive_ram_id: slot_a
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x419F980, asm]
+      - [0x41A7310, data]
+
+  - name: ovl30
+    type: code
+    start: 0x41A7570
+    vram: 0x80161CF0
+    exclusive_ram_id: slot_a
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x41A7570, asm]
+      - [0x41AD510, data]
+
+  - name: ovl31
+    type: code
+    start: 0x41AD8B0
+    vram: 0x80161CF0
+    exclusive_ram_id: slot_a
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x41AD8B0, asm]
+      - [0x41B7D10, data]
+
+  - name: ovl32
+    type: code
+    start: 0x41B8290
+    vram: 0x80161CF0
+    exclusive_ram_id: slot_a
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x41B8290, asm]
+      - [0x41BD3C0, data]
+
+  - name: ovl33
+    type: code
+    start: 0x41BDAB0
+    vram: 0x80161CF0
+    exclusive_ram_id: slot_a
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x41BDAB0, asm]
+      - [0x41C2D00, data]
+
+  - name: ovl34
+    type: code
+    start: 0x41C3240
+    vram: 0x80161CF0
+    exclusive_ram_id: slot_a
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x41C3240, asm]
+      - [0x41C3AF0, data]
+
+  - name: ovl35
+    type: code
+    start: 0x41C4070
+    vram: 0x80161CF0
+    exclusive_ram_id: slot_a
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x41C4070, asm]
+      - [0x41C8970, data]
+
+  - name: ovl36
+    type: code
+    start: 0x41C8CC0
+    vram: 0x80161CF0
+    exclusive_ram_id: slot_a
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x41C8CC0, asm]
+      - [0x41C9FC0, data]
+
+  - name: ovl37
+    type: code
+    start: 0x41CA0A0
+    vram: 0x80161CF0
+    exclusive_ram_id: slot_a
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x41CA0A0, asm]
+      - [0x41CA300, data]
+
+  - name: ovl38
+    type: code
+    start: 0x41CA340
+    vram: 0x80161CF0
+    exclusive_ram_id: slot_a
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x41CA340, asm]
+      - [0x41CA670, data]
+
+  - name: ovl11_b
+    type: code
+    start: 0x41CA6B0
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x41CA6B0, asm]
+      - [0x41D66A0, data]
+
+  - name: ovl12_b
+    type: code
+    start: 0x41D7240
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x41D7240, asm]
+      - [0x41DC1D0, data]
+
+  - name: ovl13_b
+    type: code
+    start: 0x41DC520
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x41DC520, asm]
+      - [0x41E0C30, data]
+
+  - name: ovl14_b
+    type: code
+    start: 0x41E0F30
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x41E0F30, asm]
+      - [0x41E7900, data]
+
+  - name: ovl15_b
+    type: code
+    start: 0x41E7FB0
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x41E7FB0, asm]
+      - [0x41EC1B0, data]
+
+  - name: ovl16_b
+    type: code
+    start: 0x41EC630
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x41EC630, asm]
+      - [0x41F1890, data]
+
+  - name: ovl17_b
+    type: code
+    start: 0x41F1E90
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x41F1E90, asm]
+      - [0x41F7D70, data]
+
+  - name: ovl18_b
+    type: code
+    start: 0x41F81F0
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x41F81F0, asm]
+      - [0x41F91F0, data]
+
+  - name: ovl19_b
+    type: code
+    start: 0x41F9290
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x41F9290, asm]
+      - [0x41FC930, data]
+
+  - name: ovl20_b
+    type: code
+    start: 0x41FCAF0
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x41FCAF0, asm]
+      - [0x4202C30, data]
+
+  - name: ovl21_b
+    type: code
+    start: 0x42030E0
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x42030E0, asm]
+      - [0x4204BB0, data]
+
+  - name: ovl22_b
+    type: code
+    start: 0x4204F10
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x4204F10, asm]
+      - [0x4209290, data]
+
+  - name: ovl23_b
+    type: code
+    start: 0x4209B40
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x4209B40, asm]
+      - [0x420DE40, data]
+
+  - name: ovl24_b
+    type: code
+    start: 0x420E500
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x420E500, asm]
+
+  - name: ovl25_b
+    type: code
+    start: 0x420E6D0
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x420E6D0, asm]
+      - [0x420F9B0, data]
+
+  - name: ovl26_b
+    type: code
+    start: 0x420FB20
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x420FB20, asm]
+      - [0x4214F90, data]
+
+  - name: ovl27_b
+    type: code
+    start: 0x4215230
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x4215230, asm]
+      - [0x4217230, data]
+
+  - name: ovl28_b
+    type: code
+    start: 0x4217450
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x4217450, asm]
+      - [0x421E4C0, data]
+
+  - name: ovl29_b
+    type: code
+    start: 0x421E7E0
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x421E7E0, asm]
+      - [0x4226170, data]
+
+  - name: ovl30_b
+    type: code
+    start: 0x42263D0
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x42263D0, asm]
+      - [0x422C370, data]
+
+  - name: ovl31_b
+    type: code
+    start: 0x422C710
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x422C710, asm]
+      - [0x4236B70, data]
+
+  - name: ovl32_b
+    type: code
+    start: 0x42370F0
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x42370F0, asm]
+      - [0x423C220, data]
+
+  - name: ovl33_b
+    type: code
+    start: 0x423C910
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x423C910, asm]
+      - [0x4241B60, data]
+
+  - name: ovl34_b
+    type: code
+    start: 0x42420A0
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x42420A0, asm]
+      - [0x4242950, data]
+
+  - name: ovl35_b
+    type: code
+    start: 0x4242ED0
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x4242ED0, asm]
+      - [0x42477D0, data]
+
+  - name: ovl36_b
+    type: code
+    start: 0x4247B20
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x4247B20, asm]
+      - [0x4248E20, data]
+
+  - name: ovl37_b
+    type: code
+    start: 0x4248F00
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x4248F00, asm]
+      - [0x4249160, data]
+
+  - name: ovl38_b
+    type: code
+    start: 0x42491A0
+    vram: 0x8016E880
+    exclusive_ram_id: slot_b
+    symbol_name_format: $VRAM_$SEG
+    symbol_name_format_no_rom: $VRAM_$SEG
+    subsegments:
+      - [0x42491A0, asm]
+      - [0x42494D0, data]
+
+  - [0x4249510]

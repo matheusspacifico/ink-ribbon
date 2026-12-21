@@ -24,6 +24,14 @@ Answer, with evidence, in `docs/ROM_NOTES.md`:
 Exit test: a `config/splat.yaml` that splits the ROM, and a rebuilt ROM from
 the split that matches the original SHA-1.
 
+Status: all four questions are answered in `docs/ROM_NOTES.md`.
+`tools/build_split.sh` passes: every code segment is disassembled from its
+inflated form, reassembled and relinked byte-exactly, and the rebuilt
+cartridge region has the original SHA-1. One caveat: the compressed code
+blobs are carried through as binary, because current zlib does not reproduce
+17 of the 35 bit for bit. Recompressing from the rebuilt code is not needed
+for Phase 2.
+
 ## Phase 2 - Recompile on the PC
 
 Get the game running on desktop first, with stock N64ModernRuntime and RT64,
@@ -60,10 +68,16 @@ optional stereoscopic 3D, CIA packaging.
 1. **No decompilation exists.** N64Recomp needs accurate function boundaries
    and relocation data. Wrong boundaries produce crashes that are slow to
    diagnose. Mitigation: matching splat build first (Phase 1 exit test).
-2. **Runtime-loaded or compressed code.** If the game decompresses code or
-   relocates overlays itself, the recompiler configuration gets much harder.
-3. **Custom RSP microcode** for FMV and audio. Each needs recompiling or an
-   HLE implementation, and FMV decode may be too slow on a 268 MHz ARM11.
+2. **Runtime-loaded or compressed code.** Confirmed in Phase 1: all code
+   outside the boot segment is zlib-compressed, 34 overlays share three RAM
+   slots, and 28 of them are also loaded at a second address through byte
+   patches. The recompiler needs the inflated images (the expanded ROM), one
+   section per overlay per address, and the game's own loader hooked so it
+   maps a recompiled section instead of inflating code.
+3. **Custom RSP microcode** for FMV and audio. Confirmed: MusyX audio and
+   five FMV tasks (MPEG video), two of which have no known HLE. Each needs
+   recompiling or an HLE implementation, and FMV decode may be too slow on a
+   268 MHz ARM11.
    Fallback: skip FMVs, or pre-transcode them from the user's ROM at install
    time on the PC.
 4. **Background decoding cost.** Each room's background is decompressed on

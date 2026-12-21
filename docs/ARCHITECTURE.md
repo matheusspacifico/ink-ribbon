@@ -8,6 +8,7 @@ remove the marker.
 
 ```
 rom/baserom.us.rev1.z64
+   │  tools/decompress_rom.py              -> build/*.expanded.z64 (inflated code appended)
    │  splat (config/splat.yaml)            -> asm/        disassembly, ignored
    │  mips binutils + linker script        -> build/re2.elf   symbols for recomp
    │  N64Recomp (config/re2.us.rev1.toml)  -> generated/  C, ignored
@@ -59,14 +60,21 @@ performance and memory decision is judged on the Old 3DS.
   information has to be produced by this project.
 - Port by Angel Studios. Pre-rendered backgrounds with low-polygon 3D
   characters, which should make the 3D load light compared with Banjo-Tooie.
-- Audio uses Factor 5's MusyX with its own RSP audio microcode **(verify)**.
-  mupen64plus-rsp-hle has a MusyX HLE (`musyx.c`) to study.
-- FMV uses a custom codec decoded partly by custom RSP tasks **(verify)**.
-  mupen64plus-rsp-hle has `re2.c` for these tasks.
-- Graphics microcode: unknown. rt64-3ds handles F3DEX/F3DEX2; anything else
-  means renderer work.
-- Whether code is compressed, uses overlays, or relies on TLB mapping:
-  unknown. This is the first thing Phase 1 must answer.
+- Audio uses Factor 5's MusyX with its own RSP audio microcode (confirmed,
+  see `docs/ROM_NOTES.md`). mupen64plus-rsp-hle has a MusyX HLE (`musyx.c`)
+  to study.
+- FMV is MPEG video decoded with five custom RSP tasks (confirmed).
+  mupen64plus-rsp-hle's `re2.c` implements three of them.
+- Graphics microcode: F3DEX2.Rej and S2DEX2, both fifo 2.06. Whether
+  rt64-3ds handles the S2DEX2 commands is the open question **(verify)**.
+- Code layout: a small uncompressed boot segment (libultra 2.0I, zlib), a
+  zlib-compressed main segment and 34 zlib-compressed overlays located by a
+  table in the boot segment. 28 overlays can be relocated to a second
+  address with byte patches. The TLB is not used.
+- Game files (7978 of them) are found through one offset/size table at
+  ROM 0xC8624; backgrounds appear to be JPEG **(verify)**.
+
+Details and evidence for all of the above are in `docs/ROM_NOTES.md`.
 
 ## Repository layout
 
