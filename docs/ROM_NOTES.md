@@ -69,8 +69,9 @@ configurations (read from its disassembly):
 So the Expansion Pak selects a 640x480 mode with its buffers above 4 MiB,
 and without it the game runs at 320x240 entirely below 4 MiB. The three
 pointers are 0x25800 bytes apart in the first case (320 x 240 x 2), which
-fits two 16-bit frame buffers and one more buffer of that size
-**(verify what each is)**. Confirmed at run time on the PC build: with 4 MiB
+fits two 16-bit frame buffers and one more buffer of that size:
+`0x803DA800` and `0x8038F800` are the frame buffers and `0x803B5000` holds
+the stored depth image (see "Graphics"). Confirmed at run time on the PC build: with 4 MiB
 reported, thread 0's stack is at `0x8033FC00`; with 8 MiB it is at
 `0x805EE400`. The Old 3DS port wants the 4 MiB configuration.
 
@@ -437,7 +438,7 @@ Only two text/data pairs are referenced by code:
   0x138 into that data block. Set at `0x80025140`.
 
 So the game renders with **F3DEX2.Rej** (3D) and **S2DEX2** (2D,
-presumably the backgrounds **(verify)**), both 2.06 fifo. Confirmed at run
+backgrounds, movies and text screens), both 2.06 fifo. Confirmed at run
 time: during the opening screens the PC build receives four display lists
 per frame at 60 frames per second, one with microcode `0x8001F7C0` and
 three with `0x8001B740`, and no other graphics microcode. Whether the other
@@ -447,6 +448,36 @@ known **(verify)**. For the renderer this means F3DEX2-family display lists
 plus S2DEX2 object/background commands; check rt64-3ds for both. Desktop
 RT64 handles both: the opening screens and the title screen are drawn
 correctly by the windowed PC build.
+
+What the lists contain, counted by walking every display list in a
+temporarily instrumented headless build, from a cold start to the first
+room (150 s, about 6270 frames):
+
+- The four tasks of a frame always come as one F3DEX2.Rej task and then
+  three S2DEX2 tasks, all with flags 6. The task's microcode is only the
+  starting one: once per frame an S2DEX2 list executes `G_LOAD_UCODE` with
+  text `0x8001F7C0` and carries on in F3DEX2.Rej. In a room, that list holds
+  most of the 3D. Opcodes 0x01-0x0B mean different things in the two, so
+  an interpreter has to follow the switch.
+- S2DEX2 drawing commands seen, all with whole-screen images: `G_BG_COPY`,
+  `G_BG_1CYC`, and `G_OBJ_LOADTXTR` (only to load the 256-colour palette
+  for the next `G_BG_1CYC`). No sprites or object rectangles, in the first
+  room either (counted with the microcode switch followed).
+- `G_BG_1CYC` draws 320x240 8-bit paletted pictures: text screens. The
+  prologue scrolls by moving the image pointer one line every 16 frames.
+- `G_BG_COPY` is used as a memory copy, with source and destination both
+  described as 512 pixels wide whatever the real width:
+
+  | Source | Destination | What it is |
+  | --- | --- | --- |
+  | `0x801AF200` | the frame buffer, `0x8038F800` or `0x803DA800` | the background picture or movie frame |
+  | `0x803B5000` | `0x80189A00`, which `G_SETZIMG` names as the depth buffer | a stored depth image |
+
+  In rooms both copies are made every frame before the 3D is drawn. So
+  **rooms have a pre-rendered depth image** as well as a picture, and that
+  is how characters pass behind scenery.
+- The colour image is 356, 320 or 328 pixels wide depending on the screen;
+  rooms use 328. The copies are 512x138 in rooms and 512x150 elsewhere.
 
 ### Audio
 

@@ -42,13 +42,14 @@ before designing ours.
 - CPU: ARM11 MPCore, 268 MHz, ARMv6K, VFPv2, no NEON. 32-bit: N64Recomp's
   64-bit register context costs real time here.
 - Memory: 64 MB for a `.3dsx` under the Homebrew Launcher; an installed CIA
-  can request about 80 MB **(verify)**. Measured with `tools/hello3ds` on an
-  Old 3DS XL: the application region is 65536 KiB, and libctru's default
-  startup splits all of it into a 32616 KiB heap and a 32768 KiB linear heap
-  (the linear heap is what GPU textures and command buffers need). That
-  split is a libctru default the program can override. The
-  ROM is 64 MiB, so **it can never be loaded whole**; cartridge reads must
-  be served from a file on SD.
+  can request 80 MB (rt64-3ds's `cia/template.rsf` and porting guide: 80 is
+  the most the HOME Menu can start a title in; at 96 it crashes). Measured
+  with `tools/hello3ds` on an Old 3DS XL: the application region is
+  65536 KiB, and libctru's default startup splits all of it into a 32616 KiB
+  heap and a 32768 KiB linear heap (the linear heap is what GPU textures and
+  command buffers need). That split is a libctru default the program can
+  override. The ROM is 64 MiB, so **it can never be loaded whole**;
+  cartridge reads must be served from a file on SD.
 - Recompiled code size, measured with `tools/measure_arm_size.sh`
   (devkitARM 16.1, object code and read-only data before linking, KiB):
 
@@ -68,10 +69,118 @@ before designing ours.
   a fixed chain of 6 TEV combiner stages. N64 combiner modes must be mapped
   onto that. Top screen 400x240.
 - N64 RDRAM is 4 MB, or 8 MB with the Expansion Pak, which the game uses
-  optionally **(verify)**. Start with 4 MB behavior if it saves memory.
+  for a 640x480 mode (ROM_NOTES). The 3DS runs the 4 MB configuration.
 
 New 3DS (804 MHz, more memory) should work as a side effect but every
 performance and memory decision is judged on the Old 3DS.
+
+## The 3DS port: what we take from Tooie3D and what differs
+
+Read from the source of Tooie3D (`8c29617`) and rt64-3ds (`e4bd9a2`), both
+December 2026. Most of Tooie3D's 3DS side is rt64-3ds: the game supplies a
+filled-in `recomp3ds::GameDesc` and calls `recomp3ds::run`.
+
+### Taken as it is
+
+| Piece | How it works upstream | Here |
+| --- | --- | --- |
+| Entry point | `recomp3ds::run(GameDesc)` sets up heaps, log, audio, input, settings menu, ROM and threads, then calls `recomp::start` | `platform/3ds/main_3ds.cpp` fills a `GameDesc` |
+| Build | `cmake/devkitARM-3ds.cmake`, `add_3dsx`, `add_cia` | the same files, from `lib/rt64-3ds` |
+| Build stages | `nmr-patch`, `host-tools`, `codegen`, `3dsx`, `cia` make targets | `nmr-patch` becomes a step of `tools/build_3ds.sh`; the next two already exist as `build_host_tools.sh` and `recompile*.sh` |
+| Log | `log.cpp` writes `<sd dir>/log.txt` from a thread of its own | same path as our logger: `sdmc:/3ds/ink-ribbon/log.txt` |
+| Memory split | `__system_allocateHeaps` is replaced: 16 MiB of linear heap when the process has less than 96 MiB, the rest is ordinary heap | same |
+| Threads | nmr 0006 routes every runtime thread through `HostThread`, and the platform gives each kind a stack, priority and core. On an Old 3DS the game runs on core 1 (up to 85% of it, asked of `pm:app`) and renderer and RSP tasks on core 0 | same to begin with; `two_cores_game_on_core0` swaps them and has to be measured |
+
+**ROM streaming.** nmr 0014 adds `recomp::RomStream { open, read }`; with
+one set, `do_rom_read` and `do_rom_pio` read through it and the ROM is
+never loaded. `rom_stream.cpp` implements it as a cache of 128 KiB blocks
+(2 MiB by default, least recently used replaced) over one unbuffered
+`FILE*`, with a thread that reads one block ahead; its authors measured
+about 10 ms per card read whatever the size. The stored ROM is hashed in
+64 KiB pieces at start. `rom_find.cpp` first looks for the ROM under other
+names and byte orders and, by hash, moves or converts it into place.
+
+**Preemption.** The runtime switches game threads only inside message calls
+or the idle thread. nmr 0025 raises a flag whenever a host thread queues an
+event (retrace, task completion, timer); the recompiler's `trace_mode` puts
+`TRACE_ENTRY()` at the start of every function, and on the 3DS that macro
+tests the flag and calls `ultramodern_preempt`, which delivers the event
+and switches if a higher-priority thread woke. nmr 0039 keeps a copy of the
+flag 32 bytes below RDRAM so that the test is one load from a register the
+function already has. nmr 0041 lets the platform hold the flag down: each
+preemption costs about 0.4 ms on an Old 3DS, so by default it only allows
+them while queued audio is short, and on an Old 3DS not at all.
+
+### The runtime patch series
+
+rt64-3ds does not work with a stock N64ModernRuntime: its platform layer
+calls functions that its own patches add. The series is 8 patches to
+N64Recomp and 50 to N64ModernRuntime, the latter +2062/-213 lines on a
+runtime of about 17,000. Roughly:
+
+- needed to compile or run on the 3DS at all: 0001-0015, 0018, 0031, 0036,
+  0040, 0045;
+- runtime bugs and missing behaviour that also exist on the PC: 0021, 0022,
+  0024, 0029, 0042-0044, 0046, 0048, 0050. 0042-0044 fix the same thread
+  queue problems as our `re2_os*` functions;
+- performance and measurement: 0023, 0025-0028, 0030, 0039, 0041, 0047,
+  0049;
+- mods, which we do not use but the later patches build on: 0016, 0017,
+  0019, 0020, 0032-0035, 0037, 0038.
+
+Tooie3D applies it with `git am` inside the submodule's checkout. We do not
+touch submodules, so the build exports the pinned commit into `build/` and
+applies the series there. Tried on our pins (N64ModernRuntime `e4342ae`,
+one commit past Tooie3D's): everything applies except N64Recomp 0008, a
+change to `--dump-context` in the host tool, which the 3DS build does not
+need. The result compiles with devkitARM 16.1 together with rt64-3ds,
+about 1.9 MB of code and data before linking. The export must have LF line
+endings: on the reference machine `core.autocrlf=true` gives the
+submodules' working copies CRLF.
+
+### What differs for this game
+
+1. **One frame is four display lists**: one F3DEX2.Rej, then three S2DEX2.
+   rt64-3ds treats each list as a whole frame: `send_dl` clears its record,
+   draws and presents, and `update_screen` does nothing. It has to gather
+   lists until the frame is complete.
+2. **S2DEX2 is not implemented** in rt64-3ds: its interpreter has no
+   `G_BG_*` or `G_OBJ_*` command and ignores `G_LOAD_UCODE`, while this game
+   switches microcode inside a list every frame. Three S2DEX2 commands are
+   enough for everything seen so far (ROM_NOTES, "Graphics"). This and the
+   previous point are patches to rt64-3ds, kept in `patches/rt64-3ds/`.
+3. **Pictures and depth made by the CPU.** Backgrounds, movie frames and a
+   room's depth image are built in RDRAM and copied with `G_BG_COPY` every
+   frame. The picture is a texture upload when it changes. The depth image
+   is harder: the PICA200 cannot write depth from a texture, so it has to be
+   converted on the CPU and copied into the depth buffer. It only changes
+   with the camera angle **(verify)**, so the conversion need not be per
+   frame, but the copy into VRAM is.
+4. **ROM.** 64 MiB, so always streamed (`RomPlace::Stream`), also on a New
+   3DS for now. Tooie3D holds its 32 MiB in memory when it can.
+5. **RDRAM model.** The game gets 4 MiB. Tooie3D models 12 MiB (8 for the
+   game, then patches and heap). Ours needs 4 for the game plus the
+   runtime's heap above it, which holds one task structure: 8 MiB
+   (`RT64_3DS_MEM_SIZE_MB=8`, `RT64_3DS_HEAP_START=0x80400000`).
+6. **Audio.** MusyX, not Nintendo's audio library, so neither the CPU
+   interpreters (`audio_hle`) nor the DSP synthesizer apply; the
+   recompiled microcode runs on the CPU, scalar. The AI event stays paced
+   by `src/game/audio.cpp`, with the platform's queue as the consumer and
+   `audio_margin_frames = 0`. `audio_async` stays off: it reports tasks
+   complete before they have run.
+7. **Movie tasks must not look like audio.** On the PC our copies of the
+   movie tasks have type 2. The 3DS platform replaces every type 2 task
+   with nothing when the settings menu's Audio row is Off, which would
+   silently drop movie frames. They become type 3 (`M_VIDTASK`), which the
+   runtime routes the same way.
+8. **Start-up order.** `recomp3ds::run` starts the game before the runtime,
+   so the wait for two retraces that the PC host does
+   (RECOMP_DESIGN section 6) moves into the game's `on_init_callback`.
+9. **No recompiled patches**, so no `register_patches`, and no
+   `RECOMP_GPR32` in the first build (RECOMP_DESIGN section 4).
+10. **Preemption** is optional for us: the ten known busy-wait loops have
+    hooks. The first build carries the checks, so that it can be switched
+    on from the settings menu and measured.
 
 ## What is known about the game
 
@@ -85,8 +194,8 @@ performance and memory decision is judged on the Old 3DS.
   to study.
 - FMV is MPEG video decoded with five custom RSP tasks (confirmed).
   mupen64plus-rsp-hle's `re2.c` implements three of them.
-- Graphics microcode: F3DEX2.Rej and S2DEX2, both fifo 2.06. Whether
-  rt64-3ds handles the S2DEX2 commands is the open question **(verify)**.
+- Graphics microcode: F3DEX2.Rej and S2DEX2, both fifo 2.06. rt64-3ds does
+  not implement S2DEX2 (see above).
 - Code layout: a small uncompressed boot segment (libultra 2.0I, zlib), a
   zlib-compressed main segment and 34 zlib-compressed overlays located by a
   table in the boot segment. 28 overlays can be relocated to a second
@@ -103,12 +212,12 @@ config/     recompiler and splat configuration, symbol lists (facts, committed)
 docs/       project documentation
 rom/        user-supplied ROM (ignored)
 tools/      helper scripts
-src/        (planned) our host code: entry point, game-specific hooks, patches
-platform/   (planned) 3DS build files, icon, banner, .rsf
-lib/        (planned) git submodules: N64Recomp, N64ModernRuntime, rt64-3ds
+src/        our host code: entry points, game-specific hooks
+patches/    patch files for submodules, applied to build-time copies
+platform/   3DS entry point and build files
+lib/        git submodules: N64Recomp, N64ModernRuntime, rt64
 generated/  (ignored) recompiler output
 asm/        (ignored) disassembly
 build/      (ignored) build products
 ```
 
-Planned directories are created when their first real file is.
