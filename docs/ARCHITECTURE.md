@@ -175,21 +175,32 @@ export must have LF line endings: on the reference machine
 
 ### What differs for this game
 
-1. **One frame is four display lists**: one F3DEX2.Rej, then three S2DEX2.
+1. **One frame is four display lists**: three that start in S2DEX2, then one
+   in F3DEX2.Rej, which the buffer swap follows (ROM_NOTES, "Graphics").
    rt64-3ds treats each list as a whole frame: `send_dl` clears its record,
-   draws and presents, and `update_screen` does nothing. It has to gather
-   lists until the frame is complete.
-2. **S2DEX2 is not implemented** in rt64-3ds: its interpreter has no
-   `G_BG_*` or `G_OBJ_*` command and ignores `G_LOAD_UCODE`, while this game
-   switches microcode inside a list every frame. Three S2DEX2 commands are
-   enough for everything seen so far (ROM_NOTES, "Graphics"). This and the
-   previous point are patches to rt64-3ds, kept in `patches/rt64-3ds/`.
+   draws and presents, and `update_screen` does nothing.
+   `patches/rt64-3ds/0003-*` gathers the lists: the F3DEX2.Rej one draws and
+   presents (`RenderDesc::ends_frame`), the others return at once. If the VI
+   shows a buffer without it, `update_screen` presents what is there and logs
+   it. The frame's size comes from the colour image, because the VI's width
+   changes a frame or two late, and the picture is clipped to it: the wide
+   screen's margins showed what the game parks beside its frame. It is shown
+   at 4:3, so the title is 1:1.
+2. **S2DEX2 is not implemented** in rt64-3ds, its forks or Tooie3D: the
+   interpreter has no `G_BG_*` or `G_OBJ_*` command and ignored `G_LOAD_UCODE`,
+   while this game switches microcode inside a list every frame. Three S2DEX2
+   commands are enough for everything seen so far. Patch 0003 follows the
+   microcode, by the name in its data segment, and skips S2DEX2's own
+   commands; drawing them comes next. A `G_BG_COPY` into the depth buffer must
+   not become a rectangle: the interpreter only drops fills there and would
+   draw it on the screen.
 3. **Pictures and depth made by the CPU.** Backgrounds, movie frames and a
    room's depth image are built in RDRAM and copied with `G_BG_COPY` every
    frame. The picture is a texture upload when it changes. The depth image
    is harder: the PICA200 cannot write depth from a texture, so it has to be
-   converted on the CPU and copied into the depth buffer. It only changes
-   with the camera angle **(verify)**, so the conversion need not be per
+   converted on the CPU and copied into the depth buffer. The title screen
+   does not need it. In rooms it changes only with the picture, that is with
+   the camera angle **(verify)**, so the conversion need not be per
    frame, but the copy into VRAM is.
 4. **ROM.** 64 MiB, so always streamed (`RomPlace::Stream`), also on a New
    3DS for now. Tooie3D holds its 32 MiB in memory when it can.

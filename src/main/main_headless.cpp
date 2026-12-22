@@ -7,6 +7,8 @@
 //                       [--trace-sched] [--press SCRIPT]
 //
 // --press feeds controller input from a script; see host.hpp.
+//
+// RE2_CAPTURE and RE2_LIST_CHECK look at the display lists; see list_tools.hpp.
 #include <atomic>
 #include <cinttypes>
 #include <cstdio>
@@ -18,13 +20,14 @@
 #include "ultramodern/config.hpp"
 
 #include "host.hpp"
+#include "list_tools.hpp"
 #include "re2.hpp"
 
 namespace {
 
 class NullRenderer final : public ultramodern::renderer::RendererContext {
 public:
-    NullRenderer() {
+    explicit NullRenderer(uint8_t* rdram) : capture(rdram), check(rdram) {
         setup_result = ultramodern::renderer::SetupResult::Success;
         chosen_api = ultramodern::renderer::GraphicsApi::Auto;
     }
@@ -35,6 +38,8 @@ public:
     void send_dl(const OSTask* task) override {
         static uint64_t n = 0;
         host::count_display_list();
+        capture.list(task);
+        check.list(task);
         if (++n <= 3 || re2::verbose) {
             printf("[gfx] display list %" PRIu64 ": microcode 0x%08" PRIX32 ", data 0x%08" PRIX32
                    ", flags 0x%" PRIX32 "\n", n, task->t.ucode, task->t.data_ptr, task->t.flags);
@@ -42,15 +47,21 @@ public:
         }
     }
     void send_dummy_workload(uint32_t) override {}
-    void update_screen() override { host::count_screen_update(); }
+    void update_screen() override {
+        host::count_screen_update();
+        capture.screen();
+    }
     void shutdown() override {}
     uint32_t get_display_framerate() const override { return 60; }
     float get_resolution_scale() const override { return 1.0f; }
+private:
+    ListCapture capture;
+    ListCheck check;
 };
 
 std::unique_ptr<ultramodern::renderer::RendererContext> create_render_context(
-        uint8_t*, ultramodern::renderer::WindowHandle, bool) {
-    return std::make_unique<NullRenderer>();
+        uint8_t* rdram, ultramodern::renderer::WindowHandle, bool) {
+    return std::make_unique<NullRenderer>(rdram);
 }
 
 // The runtime wants a window handle that is not null; nothing reads it here.
@@ -127,6 +138,11 @@ void audio_report() {
     printf("[audio] ran dry %" PRIu32 " times, %.0f ms in all\n", audio_underruns, audio_dry_ms);
 }
 
+void final_report() {
+    audio_report();
+    ListCheck::report();
+}
+
 void poll_input() {}
 bool get_input(int, uint16_t* buttons, float* x, float* y) {
     *buttons = host::scripted_buttons();
@@ -153,7 +169,7 @@ int main(int argc, char** argv) {
     if (!host::register_game(options)) {
         return 1;
     }
-    host::start_watchdog(options, audio_report);
+    host::start_watchdog(options, final_report);
 
     recomp::Configuration cfg = host::base_configuration();
     cfg.renderer_callbacks = { .create_render_context = create_render_context };

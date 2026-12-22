@@ -193,6 +193,27 @@ working directories: each one keeps its ROM copy under
 event, into `build/pc-3dspre/`: what the console does with `audio_mode=2` and
 `dbg_preempt_audio_ms=1000` in `settings.ini`.
 
+### Display lists on the PC
+
+The renderer of the 3DS build needs the console, but what it reads from the
+display lists can be tried on the PC (`src/main/list_tools.hpp`):
+
+```sh
+# Runs the 3DS renderer's interpreter on every list of a run; the last line of
+# the report must start with "[lists] ok". With a directory and times it also
+# draws those frames with rt64-3ds's reference renderer.
+RE2_LIST_CHECK=1 build/pc-3dsrt/ink-ribbon-headless ROM --seconds 90
+RE2_LIST_CHECK="DIR,36,75" build/pc-3dsrt/ink-ribbon-headless ROM --seconds 90
+# Captures lists with the game's memory, then draws one frame from them again
+# and again, for work on the interpreter (with AddressSanitizer).
+RE2_CAPTURE="DIR,38" build/pc-3dsrt/ink-ribbon-headless ROM --seconds 40
+tools/dl_replay.sh OUT.ppm DIR/t038.0_0[0-3].bin
+```
+
+The reference renderer draws what the N64 would from what the interpreter
+understood. It says nothing about the PICA200, textures in VRAM or speed. All
+these files are game data: keep them out of the repository.
+
 ### Files on the SD card
 
 All in `sdmc:/3ds/ink-ribbon/`:
@@ -240,6 +261,8 @@ On the console, with ftpd installed in the HOME Menu:
   compares it with the build sent last (or `--expect ID`). A second run of the
   same build becomes `log-2.txt` and `status-2.txt`; no file is ever replaced.
   `log.prev.txt` is filed as the `log.txt` of its own build, unless we have it.
+- It also fetches the screenshots that holding **SELECT** for a second saves on
+  the console, into the directory of the build sent last.
 - It ends with `ok:` and status 0 only for new logs of the expected build.
   Otherwise it says `MISSING`, `EMPTY`, `NO BUILD ID` (1), `OTHER BUILD`,
   `MIXED` (2) or `NOTHING NEW` (3).

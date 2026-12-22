@@ -458,12 +458,23 @@ What the lists contain, counted by walking every display list in a
 temporarily instrumented headless build, from a cold start to the first
 room (150 s, about 6270 frames):
 
-- The four tasks of a frame always come as one F3DEX2.Rej task and then
-  three S2DEX2 tasks, all with flags 6. The task's microcode is only the
-  starting one: once per frame an S2DEX2 list executes `G_LOAD_UCODE` with
-  text `0x8001F7C0` and carries on in F3DEX2.Rej. In a room, that list holds
-  most of the 3D. Opcodes 0x01-0x0B mean different things in the two, so
-  an interpreter has to follow the switch.
+- A frame is four tasks, all with flags 6, in this order:
+
+  | List | Starts in | |
+  | --- | --- | --- |
+  | `0x800C6378` | S2DEX2 | the depth image |
+  | `0x800C69B8` | S2DEX2 | the picture, or a fill |
+  | `0x800C56F8` | S2DEX2 | the scene: `G_LOAD_UCODE` with text `0x8001F7C0`, then F3DEX2.Rej |
+  | `0x800C6058` | F3DEX2.Rej | the overlay: logo, menus, HUD, fades |
+
+  **The F3DEX2.Rej task is the last of its frame, not the first.** It has no
+  `G_SETCIMG` and draws into the buffer the three before it chose, and the
+  buffer swap follows it. Counted in 11541 frames of two PC runs (220 s without
+  input; a new game into the first room): every frame has this shape, except
+  that each run begins with one overlay list alone. Rooms run at 30 frames a
+  second, so there are two lists per retrace there, still four per frame.
+- Opcodes 0x01-0x0B mean different things in the two microcodes, so an
+  interpreter has to follow the switch.
 - S2DEX2 drawing commands seen, all with whole-screen images: `G_BG_COPY`,
   `G_BG_1CYC`, and `G_OBJ_LOADTXTR` (only to load the 256-colour palette
   for the next `G_BG_1CYC`). No sprites or object rectangles, in the first
@@ -478,11 +489,18 @@ room (150 s, about 6270 frames):
   | `0x801AF200` | the frame buffer, `0x8038F800` or `0x803DA800` | the background picture or movie frame |
   | `0x803B5000` | `0x80189A00`, which `G_SETZIMG` names as the depth buffer | a stored depth image |
 
-  In rooms both copies are made every frame before the 3D is drawn. So
+  The real width comes with the `G_SETCIMG` after the picture's copy. Both
+  copies are also made on the title screen, where the depth image is leftover
+  data and nothing uses it: no draw of the title, its menus or the opening
+  screens tests depth. In rooms the scene and the HUD do. So
   **rooms have a pre-rendered depth image** as well as a picture, and that
   is how characters pass behind scenery.
 - The colour image is 356, 320 or 328 pixels wide depending on the screen;
   rooms use 328. The copies are 512x138 in rooms and 512x150 elsewhere.
+- The picture changed 27 times in those 220 s. In rooms the depth image changes
+  together with it.
+- The title's overlay has pieces of the logo and of a text beside the frame, at
+  x = 320 and more. The scissor hides them.
 
 ### Audio
 
@@ -729,8 +747,8 @@ inflated again between them), about 235 seconds in all. After it the
 game inflates overlay 11 to slot B (`0x8016E880`, overlay table entry 39:
 the first use of a second-address copy), then overlay 10 to slot C
 (`0x8017B410`), restarts threads 5 and 4, and the first room is playable:
-pre-rendered street background, Leon and zombies as 3D models, two
-display lists per frame at first and four once the room is running. With
+pre-rendered street background, Leon and zombies as 3D models, four
+display lists per frame at 30 frames per second. With
 no further input the zombies kill the player, "YOU DIED" is shown and the
 game returns to the title screen. Seen in the windowed build; the
 headless build maps the same overlays at the same times.
@@ -739,7 +757,7 @@ Timeline of a PC run with no input (headless, 4 MiB): opening screens
 with four display lists per frame until 11 s; overlays 3 and 2 mapped;
 intro movie from 11 s to 32 s (272 "decode video frame" and 270 "fill
 double buffer" tasks, no display lists); four display lists per frame
-again until 64 s, then two per frame; resize tasks at 74 s; at 86 s
+again until 64 s, then the same at 30 frames per second; resize tasks at 74 s; at 86 s
 overlay 2 is loaded again and a second movie starts. MusyX runs once per
 retrace pair throughout (about 30 tasks per second). The loop goes on by
 itself: on its third pass, between the second and the third movie, overlay

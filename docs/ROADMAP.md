@@ -98,9 +98,13 @@ yet seen on a real GPU.
       done in the background. What is left is the CPU time of the MPEG
       decoder on core 1 and its own waits for the card. Later: 32-bit
       registers (RECOMP_DESIGN section 4) or a native decoder.
-- [ ] rt64-3ds patches for this game: gather the four display lists of a
-      frame, follow `G_LOAD_UCODE`, draw `G_BG_COPY` and `G_BG_1CYC`
-      (ARCHITECTURE.md, "What differs for this game").
+- [ ] rt64-3ds patches for this game (ARCHITECTURE.md, "What differs for this
+      game"), each tried on the console:
+  - [ ] gather the four display lists of a frame and follow `G_LOAD_UCODE`:
+        logo and menus on black. Works on the PC (TOOLCHAIN.md, "Display
+        lists on the PC"), not yet run on the console;
+  - [ ] draw `G_BG_COPY`: the whole title screen;
+  - [ ] draw `G_BG_1CYC` with its palette: text screens.
 
 Exit test: title screen on the real Old 3DS.
 

@@ -176,6 +176,23 @@ def read_card(ftp: ftplib.FTP, name: str, size: int) -> bytes:
     return data.getvalue()
 
 
+def fetch_screenshots(ftp: ftplib.FTP, folder: Path) -> None:
+    """The pictures SELECT, held for a second, saves on the console. Their
+    names have a number and the time, so one we have is not fetched again."""
+    try:
+        names = [(n, f) for n, f in ftp.mlsd(f"{CARD_DIR}/screenshots") if n.lower().endswith(".bmp")]
+    except ftplib.error_perm:
+        return      # no screenshot has been taken
+    have = {p.name for p in LOGS.glob("*/*.bmp")}
+    for name, facts in sorted(names):
+        if name in have:
+            continue
+        data = read_card(ftp, f"screenshots/{name}", int(facts["size"]))
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes(data)
+        print(f"  screenshot -> {(folder / name).relative_to(ROOT)}")
+
+
 def written(facts: dict) -> str:
     m = re.match(r"(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)", facts.get("modify", ""))
     return "{}-{}-{} {}:{}:{}".format(*m.groups()) if m else "at an unknown time"
@@ -284,6 +301,10 @@ def fetch(args) -> int:
             if name in on_card:
                 files[name] = read_card(ftp, name, int(on_card[name]["size"]))
                 print(f"  {name:13} on the card: {len(files[name])} bytes, written {written(on_card[name])} (3DS clock)")
+        try:
+            fetch_screenshots(ftp, LOGS / (expected or "screenshots"))
+        except (OSError, EOFError, ftplib.Error, SystemExit) as e:
+            print(f"  screenshots not fetched: {e}")      # the logs matter more
     return file_logs(files, expected, LOGS)
 
 

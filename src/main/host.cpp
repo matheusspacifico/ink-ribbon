@@ -263,6 +263,7 @@ uint16_t host::scripted_buttons() {
 }
 
 void host::count_display_list() { ++display_lists; }
+double host::game_seconds() { return vi_count.load() / 60.0; }
 void host::count_screen_update() { ++screen_updates; }
 
 void host::start_game_when_ready() {

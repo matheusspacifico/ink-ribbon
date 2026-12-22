@@ -38,6 +38,9 @@ tools/build_pc.sh           # desktop build -> build/pc/ink-ribbon-headless and 
 tools/build_pc.sh --headless-only   # skip RT64; needs no SDL2 or Vulkan
 build/pc/ink-ribbon-headless rom/baserom.us.rev1.z64 --seconds 10 [--mem 8] [--verbose] [--trace-sched]
 build/pc/ink-ribbon rom/baserom.us.rev1.z64 [--seconds N] [--mem 8] [--verbose]   # window (RT64 + SDL2)
+RE2_LIST_CHECK=1 build/pc-3dsrt/ink-ribbon-headless ...   # the 3DS renderer's interpreter on
+                            # every display list; must end with "[lists] ok" (src/main/list_tools.hpp)
+tools/dl_replay.sh OUT.ppm LIST...   # draw a frame captured with RE2_CAPTURE
 tools/build_3ds.sh          # 3DS build -> build/3ds/ink-ribbon.3dsx (patched runtime in build/3ds/src/)
 tools/build_pc.sh --3ds-runtime   # headless PC build on the 3DS's patched runtime -> build/pc-3dsrt/
                             # its --stream reads the ROM from the file on demand, as the 3DS does

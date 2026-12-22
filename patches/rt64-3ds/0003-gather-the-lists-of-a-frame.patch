@@ -1,0 +1,413 @@
+Draw a frame made of several display lists and two microcodes
+
+Resident Evil 2 sends four display lists per frame. Each was cleared, drawn
+and presented as a frame of its own. RenderDesc::ends_frame names the last one;
+the lists before it only add to the frame. If the VI shows a buffer without
+that list, what was gathered is presented and logged.
+
+The lists start in F3DEX2.Rej or S2DEX2, and G_LOAD_UCODE switches inside one.
+S2DEX2's opcodes 01-0B were read as F3DEX2's (05 is a triangle there). The
+interpreter now follows the microcode by the name in its data segment and skips
+S2DEX2's own commands, which are still not drawn.
+
+RenderDesc::frame_size_from_image takes the frame's size from the colour image
+and clip_to_frame keeps the game's picture in its own shape: the wide screen's
+margins showed what the game parks beside its frame.
+--- a/src/renderer/rt64_3ds.h
++++ b/src/renderer/rt64_3ds.h
+@@ -131,6 +131,20 @@
+     // give them the HUD's depth instead of their very near world parallax.
+     // Blended depthless draws (DK64's blob shadows) stay in the world.
+     bool depthless_world_is_hud = false;
++    // A game that draws one frame with several display lists (Resident Evil 2:
++    // four a frame): whether a list is the last of its frame. The lists before
++    // it are read into the same frame, and only this one draws and presents
++    // it. A frame the VI shows without such a list is presented as it is. Not
++    // with a reader on another core or frame interpolation. None (the default):
++    // every list is a frame.
++    bool (*ends_frame)(const OSTask& task) = nullptr;
++    // frame_sizes by the width of the colour image a list draws to, not by the
++    // VI's width, which changes a frame or two later.
++    bool frame_size_from_image = false;
++    // The frame keeps its own shape: a scissor of its full width stays at its
++    // edges and a rectangle across it is not stretched over the wide screen.
++    // For a game without widescreen patches that parks things beside its frame.
++    bool clip_to_frame = false;
+     // Always take gSPBranchLessZ's branch, i.e. always the near model of a
+     // level-of-detail pair: what the recomp frontends set (RT64's
+     // enhancementConfig.f3dex.forceBranch).
+--- a/src/renderer/rt64_3ds_context.cpp
++++ b/src/renderer/rt64_3ds_context.cpp
+@@ -477,7 +477,26 @@
+     bool update_config(const ultramodern::renderer::GraphicsConfig&, const ultramodern::renderer::GraphicsConfig&) override { return true; }
+     void enable_instant_present() override {}
+     void send_dummy_workload(uint32_t fb_address) { (void)fb_address; }
+-    void update_screen() override {}
++    // RenderDesc::ends_frame: a frame the game shows without the list that
++    // should have ended it. The VI's origin is a line or two into the buffer.
++    void update_screen() override {
++        if (!gathering_ || frame_.draws.empty() || !ok_ || g_quitting || gpu_away()) return;
++        const ultramodern::renderer::ViRegs* vi = ultramodern::renderer::get_vi_regs();
++        const uint32_t origin = vi != nullptr ? vi->VI_ORIGIN_REG & rt64_3ds::kRdramMask : 0;
++        // Changed since the frame began: the VI shows a swap a refresh late, and
++        // a new frame may already be drawing to the buffer it shows until then.
++        if (origin == gather_origin_) return;
++        if (frame_.color_image == 0 || origin < frame_.color_image || origin - frame_.color_image > 0x1000) return;
++        gathering_ = false;
++        if (unended_++ < 8) fprintf(stderr, "rt64-3ds: frame %u shown before its last list: presented with %u draws\n", frames_, (unsigned)frame_.draws.size());
++        LightLock_Lock(&g_gpu_lock);
++        uploads_held_ = false;
++        if (!gpu_away() && !g_quitting) replay_and_present();
++        LightLock_Unlock(&g_gpu_lock);
++    }
++    bool gathering_ = false;        // the frame has lists and waits for more (RenderDesc::ends_frame)
++    uint32_t gather_origin_ = 0;    // the VI's origin at its first list
++    uint32_t unended_ = 0;
+     // Runs on the gfx thread when the runtime quits: let the GPU finish what
+     // it was given and give citro3d's hooks and queues back before the
+     // process closes (C3D_Fini waits for the render queue).
+@@ -595,6 +614,18 @@
+             report_window(t0, tp);
+             return;
+         }
++        if (read == ReadOutcome::Gathered) {
++            // More of the frame to come: nothing to draw yet.
++            g_progress.phase = 0;
++            const u64 tg = svcGetSystemTick();
++            acc_gfx_ += tg - t0;
++            acc_list_busy_ += tg - t0;
++            acc_list_read_ += tg - t0;
++            acc_list_wait_ += wait;
++            dl_count_++;
++            report_window(t0, tg);
++            return;
++        }
+         const bool present = read == ReadOutcome::Drawn;
+         decode_copied_textures();
+         // The triangles the reader left for this thread (deferred triangles,
+@@ -1100,7 +1131,7 @@
+     float pass_ms_ = 0.0f;
+     bool pass_over(const OSTask* task) {
+         const bool cap = rt64_3ds::settings().frame_cap == 1 && interp_.stats().refresh_rate > 30;
+-        if (!cap || !pass_next_) return false;
++        if (!cap || !pass_next_ || rt64_3ds::render_desc().ends_frame != nullptr) return false;
+         pass_next_ = false;
+         pass_frame_.clear();
+         g_progress.phase = 1;
+@@ -1112,12 +1143,16 @@
+     // The microcode's name, from its data segment ("RSP Gfx ucode F3DEX.NoN
+     // fifo 2.08 Yoshitaka Yasumoto 1999 Nintendo."): logged, and a .NoN
+     // one (or RenderDesc::no_near_clip) does not clip at the near plane.
+-    // Looked at once per microcode.
+-    uint32_t ucode_data_seen_ = 0;
++    // Looked at once per microcode (a frame may use two in turn).
++    struct SeenUcode { uint32_t data = 0; bool no_near = false; };
++    SeenUcode ucodes_seen_[4];
++    int ucode_seen_next_ = 0;
+     void note_ucode(const OSTask* task) {
+         const uint32_t data = (uint32_t)task->t.ucode_data & 0x1FFFFFFFu;
+-        if (data == ucode_data_seen_) return;
+-        ucode_data_seen_ = data;
++        interp_.set_start_ucode(data);
++        for (const SeenUcode& u : ucodes_seen_) {
++            if (u.data == data && data != 0) { interp_.set_no_near_clip(u.no_near); return; }
++        }
+         const uint32_t size = std::min<uint32_t>((uint32_t)task->t.ucode_data_size, 0x1000u);
+         char name[72] = "";
+         if (data != 0 && data + size <= rt64_3ds::kRdramBytes) {
+@@ -1140,6 +1175,7 @@
+         const bool non = strstr(name, ".NoN") != nullptr;
+         const bool no_near = non || rt64_3ds::render_desc().no_near_clip;
+         interp_.set_no_near_clip(no_near);
++        ucodes_seen_[ucode_seen_next_++ & 3] = SeenUcode{ data, no_near };
+         fprintf(stderr, "rt64-3ds: microcode \"%s\" (data %08lx): %s\n", name[0] ? name : "(no name found)", (unsigned long)data,
+                 no_near ? (non ? "no near clip (.NoN)" : "no near clip (RenderDesc::no_near_clip)") : "clips at the near plane");
+     }
+@@ -1147,12 +1183,18 @@
+     // A list's read (send_dl): the interpreter's run over it and its
+     // textures' decoding, up to "parsed" (tell_parsed), after which the game
+     // may change anything the list points at.
+-    enum class ReadOutcome { PassedOver, Drawn, NotDrawn };
++    // Gathered: more lists of the same frame follow (RenderDesc::ends_frame).
++    enum class ReadOutcome { PassedOver, Drawn, NotDrawn, Gathered };
+     ReadOutcome read_here(const OSTask* task) {
+         if (pass_over(task)) return ReadOutcome::PassedOver;
+-        frame_.clear();
+-        vbo_idx_ ^= 1;
+-        frame_.verts.set_storage((rt64_3ds::Vtx3ds*)vbo_[vbo_idx_], kVboVerts);
++        const bool more = gathering_;       // the frame's lists before this one are in frame_
++        if (!more) {
++            frame_.clear();
++            vbo_idx_ ^= 1;
++            frame_.verts.set_storage((rt64_3ds::Vtx3ds*)vbo_[vbo_idx_], kVboVerts);
++            const ultramodern::renderer::ViRegs* vi = ultramodern::renderer::get_vi_regs();
++            gather_origin_ = vi != nullptr ? vi->VI_ORIGIN_REG & rt64_3ds::kRdramMask : 0;
++        }
+         g_progress.phase = 1;
+         maybe_capture(task);
+         note_ucode(task);
+@@ -1165,6 +1207,8 @@
+                     (unsigned)task->t.data_ptr, (unsigned)task->t.data_size, (unsigned)task->t.ucode, (unsigned)task->t.output_buff, (unsigned)task->t.yield_data_ptr);
+         }
+         const bool present = interp_.run(task->t.data_ptr, frame_);
++        const auto ends_frame = rt64_3ds::render_desc().ends_frame;
++        gathering_ = ends_frame != nullptr && !ends_frame(*task);
+         pass_next_ = present && interp_.last_list_plain();
+         // Everything the replay reads from RDRAM is read by now once the
+         // textures are decoded: let a game waiting on "parsed" (Banjo's
+@@ -1174,12 +1218,13 @@
+         // memory and never touches the GX queue, and a texture rewritten in
+         // place is retired (freed three frames later), never overwritten.
+         const u64 tpf0 = svcGetSystemTick();
+-        prefetch_textures();
++        prefetch_textures(more ? bound_.size() / 2 : 0);
+         acc_prefetch_ += svcGetSystemTick() - tpf0;
+         // The reader's core wrote the vertices: flushed from it (the
+         // replay's flush, on the gfx thread's core, covers what that core
+         // writes). The textures flush themselves as they are decoded.
+         if (reader_ != nullptr) flush_dcache(frame_.verts.data(), frame_.verts.size() * sizeof(GpuVertex));
++        if (gathering_) return ReadOutcome::Gathered;
+         return present ? ReadOutcome::Drawn : ReadOutcome::NotDrawn;
+     }
+     void tell_parsed(uint32_t data_ptr, ReadOutcome read) {
+@@ -1241,7 +1286,7 @@
+     }
+     void start_reader() {
+         const int core = rt64_3ds::settings().read_core;
+-        if (core < 0) return;
++        if (core < 0 || rt64_3ds::render_desc().ends_frame != nullptr) return;
+         LightSemaphore_Init(&read_go_, 0, 1);
+         LightSemaphore_Init(&read_done_, 0, 1);
+         // The gfx thread's stack; the priority the platform gives (else the
+@@ -1558,6 +1603,15 @@
+             interp_.set_merge_rect_slices(desc.merge_rect_slices);
+             interp_.set_hud_camera_id(desc.hud_camera_id);
+             interp_.set_merge_image_tiles(desc.merge_image_tiles);
++            clip_to_frame_ = desc.clip_to_frame;
++            interp_.set_clip_to_frame(clip_to_frame_);
++            if (desc.frame_size_from_image) {
++                rt64_3ds::ScreenGeometry sizes[rt64_3ds::Interpreter::kMaxImageSizes];
++                int count = 0;
++                for (size_t i = 0; i < desc.frame_size_count && count < rt64_3ds::Interpreter::kMaxImageSizes; i++)
++                    sizes[count++] = rt64_3ds::ScreenGeometry::make(desc.frame_sizes[i].w, desc.frame_sizes[i].h, desc.display_aspect);
++                interp_.set_image_sizes(sizes, count);
++            }
+         }
+ 
+         // The game's frame sits centred on the 400 px wide screen, scaled to
+@@ -3077,7 +3131,7 @@
+             // The scissor apply_state sets covers the target.
+             float x0 = geo_.screen_x((float)d.scissor[0]), x1 = geo_.screen_x((float)d.scissor[2]);
+             const float y0 = geo_.screen_y((float)d.scissor[1]), y1 = geo_.screen_y((float)d.scissor[3]);
+-            if (d.scissor[0] <= 0 && d.scissor[2] >= geo_.w) { x0 = 0.0f; x1 = 400.0f; }
++            if (!clip_to_frame_ && d.scissor[0] <= 0 && d.scissor[2] >= geo_.w) { x0 = 0.0f; x1 = 400.0f; }
+             if (lroundf(x0) > 0 || lroundf(x1) < 400 || lroundf(y0) > 0 || lroundf(y1) < 240) return -1;
+             // So do its vertices, unshifted in either eye.
+             float minx = 1e9f, maxx = -1e9f, miny = 1e9f, maxy = -1e9f;
+@@ -3412,7 +3466,7 @@
+         if (no_scissor) { x0 = 0; y0 = 0; x1 = 400; y1 = 240; }
+         // The original game's own full-width scissor is stretched to the wide
+         // screen: the patched projection already fills it.
+-        if (d.scissor[0] <= 0 && d.scissor[2] >= geo_.w) { x0 = 0; x1 = 400; }
++        if (!clip_to_frame_ && d.scissor[0] <= 0 && d.scissor[2] >= geo_.w) { x0 = 0; x1 = 400; }
+         if (x0 < 0) x0 = 0; if (y0 < 0) y0 = 0; if (x1 > 400) x1 = 400; if (y1 > 240) y1 = 240;
+         // Mtx_OrthoTilt maps screen y = 0 to framebuffer x = 240 and the
+         // screen's left edge to framebuffer y = 400: both axes run backwards.
+@@ -4365,6 +4419,7 @@
+         const ultramodern::renderer::ViRegs* vi = ultramodern::renderer::get_vi_regs();
+         if (vi == nullptr) return;
+         interp_.note_vi_origin(vi->VI_ORIGIN_REG);
++        if (desc.frame_size_from_image) return;     // the interpreter's (set_image_sizes)
+         if (desc.frame_size_count == 0) { follow_the_vi(desc, *vi); return; }
+         const uint32_t width = vi->VI_WIDTH_REG & 0xFFF;
+         for (size_t i = 0; i < desc.frame_size_count; i++) {
+@@ -4382,6 +4437,7 @@
+         }
+     }
+     uint32_t vi_width_logged_ = 0;
++    bool clip_to_frame_ = false;                // RenderDesc::clip_to_frame
+     uint32_t dbg_tasks_ = 0;
+     int frame_trace_first_ = 0, frame_trace_count_ = 0;    // dbg_frame_trace_from / _count
+     // On the gfx thread, before anything of this list is placed: the
+@@ -4402,10 +4458,13 @@
+     // and eye). Nothing is decoded or freed between here and the frame's
+     // end, so the textures stay where they are.
+     std::vector<rt64_3ds::BoundTex> bound_;
+-    void prefetch_textures() {
+-        bound_.assign(frame_.draws.size() * 2, rt64_3ds::BoundTex{});
++    // first: the draws before it have theirs from the frame's lists before
++    // this one, whose RDRAM the game may have changed since.
++    void prefetch_textures(size_t first) {
++        bound_.resize(first * 2);
++        bound_.resize(frame_.draws.size() * 2, rt64_3ds::BoundTex{});
+         textures_.begin_list();
+-        for (size_t i = 0; i < frame_.draws.size(); i++) {
++        for (size_t i = first; i < frame_.draws.size(); i++) {
+             const rt64_3ds::DrawRecord& d = frame_.draws[i];
+             for (int t = 0; t < 2; t++) {
+                 const rt64_3ds::TexDesc& td = d.tex[t];
+--- a/src/renderer/rt64_3ds_dl.cpp
++++ b/src/renderer/rt64_3ds_dl.cpp
+@@ -2689,7 +2689,7 @@
+         // frame copy, spans the full width with plain origins (full-screen
+         // fills and tints), or is tagged STRETCH, unless it is tagged ADJUST.
+         const bool stretch = ((textured && (r.tex[0].snapshot || r.tex[0].frame)) || (plain_origins && ulx <= 0.0f && lrx >= (float)screen_w) ||
+-                              rect_aspect == kAspectStretch || cover) && rect_aspect != kAspectAdjust && cur_rtt < 0 && !bottom_span;
++                              rect_aspect == kAspectStretch || cover) && rect_aspect != kAspectAdjust && cur_rtt < 0 && !bottom_span && !clip_to_frame;
+         const float ulx_n64 = ulx, lrx_n64 = lrx;     // before any stretch (merge_rect_slices)
+         if (bottom_span) { ulx += bottom_dx; lrx += bottom_dx; uly += bottom_dy; lry += bottom_dy; }
+         if (stretch) {
+@@ -3164,6 +3164,59 @@
+         return out;
+     }
+ 
++    // ---- S2DEX2
++    // Whether the microcode whose data segment is at `addr` is S2DEX, by its
++    // name there ("RSP Gfx ucode S2DEX       fifo 2.06 ..."). The last few
++    // answers are kept: a frame asks several times.
++    struct UcodeKind { uint32_t addr = 0; bool s2dex = false; };
++    UcodeKind ucode_kinds[4];
++    int ucode_kind_next = 0;
++    bool ucode_is_s2dex(uint32_t addr) {
++        addr &= kRdramMask;
++        for (const UcodeKind& k : ucode_kinds) if (k.addr == addr && addr != 0) return k.s2dex;
++        static const char kTag[] = "RSP Gfx ucode ";
++        bool found = false;
++        for (uint32_t i = 0; i < 0x800 && !found && addr != 0; i++) {
++            uint32_t k = 0;
++            while (kTag[k] != '\0' && r8(addr + i + k) == (uint8_t)kTag[k]) k++;
++            if (kTag[k] == '\0') found = r8(addr + i + k) == 'S' && r8(addr + i + k + 1) == '2';
++        }
++        ucode_kinds[ucode_kind_next++ & 3] = UcodeKind{ addr, found };
++        return found;
++    }
++    bool s2dex = false;                 // the microcode in force
++    // The opcodes S2DEX2 does not share with F3DEX2. The others (flow, modes,
++    // the RDP's) are the same.
++    static bool s2dex_only(uint32_t op) { return (op >= 0x01 && op <= 0x0B) || op == 0xDA || op == 0xDC; }
++    uint32_t dbg_s2dex_ = 0;            // opcodes already logged as not drawn (bits)
++    void s2dex_command(uint32_t op, uint32_t w0, uint32_t w1) {
++        stats->s2dex_ignored++;
++        const uint32_t bit = 1u << (op & 31);
++        if (dbg_s2dex_ & bit) return;
++        dbg_s2dex_ |= bit;
++        fprintf(stderr, "rt64-3ds: S2DEX2 opcode %02x is not drawn: %08x %08x\n", (unsigned)op, (unsigned)w0, (unsigned)w1);
++    }
++
++    // RenderDesc::frame_size_from_image.
++    ScreenGeometry image_sizes[kMaxImageSizes];
++    int image_size_count = 0;
++    void switch_frame_size(uint32_t width) {
++        for (int i = 0; i < image_size_count; i++) {
++            if ((uint32_t)image_sizes[i].w != width) continue;
++            if (screen_w == image_sizes[i].w && screen_h == image_sizes[i].h) return;
++            // As set_screen, but the list goes on: its scissor and viewport stay.
++            geo = image_sizes[i];
++            g_screen_cull_x0 = geo.x0;
++            screen_w = geo.w;
++            screen_h = geo.h;
++            out->frame_w = (uint16_t)screen_w;
++            out->frame_h = (uint16_t)screen_h;
++            state_seq++;
++            return;
++        }
++    }
++    bool clip_to_frame = false;
++
+     // ---- main loop: one dispatch for both GBIs. F3DEX commands get numbers
+     // of their own (kF3dexOp), and each one's case rewrites the command into
+     // F3DEX2's form and jumps to that command's case (the RDP commands are
+@@ -3244,6 +3297,11 @@
+             }
+ #endif
+             uint32_t next = pc + 8;
++            if (s2dex && s2dex_only(w0 >> 24)) {
++                s2dex_command(w0 >> 24, w0, w1);
++                pc = next;
++                continue;
++            }
+             // Anything but drawing, vertex loads and list flow may change the
+             // state a draw snapshots (rects bump it themselves).
+             state_seq += kStateOp[op];
+@@ -3363,7 +3421,11 @@
+                     emit_tri(((w0 >> 16) & 0xFF) / 2, ((w0 >> 8) & 0xFF) / 2, (w0 & 0xFF) / 2);
+                     emit_tri(((w1 >> 16) & 0xFF) / 2, ((w1 >> 8) & 0xFF) / 2, (w1 & 0xFF) / 2);
+                     break;
+-                case G_DMA_IO: case G_LOAD_UCODE: break;
++                case G_DMA_IO: break;
++                case G_LOAD_UCODE:
++                    // gSPLoadUcode: G_RDPHALF_1 holds the data segment.
++                    s2dex = ucode_is_s2dex(rdphalf1);
++                    break;
+                 case G_TEXTURE: op_texture:
+                     texture.level = (w0 >> 11) & 7;
+                     texture.tile = (w0 >> 8) & 7;
+@@ -3607,6 +3669,7 @@
+                     flush_rect_slices();      // a new framebuffer pair
+                     inst_break = true;
+                     cimg = seg(w1); cimg_width = (w0 & 0xFFF) + 1;
++                    if (image_size_count != 0) switch_frame_size(cimg_width);
+                     cur_rtt = rtt_for_cimg(cimg, cimg_width, (w0 >> 19) & 3);
+                     if (cur_rtt >= 0) out->rtts[cur_rtt] = rtt_images[cur_rtt];
+                     // Back to the screen after drawing into a copy: what was
+@@ -4300,6 +4363,12 @@
+ void Interpreter::set_no_near_clip(bool on) { impl_->no_near_clip = on; }
+ void Interpreter::set_screen_cull(float slack, float reach) { g_screen_cull_slack = slack; g_screen_cull_reach = reach > 0.0f ? reach : 0.0f; }
+ void Interpreter::set_eye_cull(float m) { g_eye_cull = m > 0.0f ? m : 0.0f; }
++void Interpreter::set_start_ucode(uint32_t data_addr) { impl_->s2dex = impl_->ucode_is_s2dex(data_addr); }
++void Interpreter::set_clip_to_frame(bool on) { impl_->clip_to_frame = on; }
++void Interpreter::set_image_sizes(const ScreenGeometry* sizes, int count) {
++    impl_->image_size_count = count < kMaxImageSizes ? count : kMaxImageSizes;
++    for (int i = 0; i < impl_->image_size_count; i++) impl_->image_sizes[i] = sizes[i];
++}
+ void Interpreter::set_gbi(Gbi gbi) {
+     impl_->gbi = gbi;
+     impl_->op_table = gbi == Gbi::F3DEX ? kF3dexOp.v : kF3dex2Op.v;
+--- a/src/renderer/rt64_3ds_dl.h
++++ b/src/renderer/rt64_3ds_dl.h
+@@ -14,6 +14,7 @@
+ 
+ struct InterpreterStats {
+     uint32_t commands = 0, tris = 0, rects = 0, unknown = 0, ex_unknown = 0;
++    uint32_t s2dex_ignored = 0;    // S2DEX2 commands that are not drawn
+     uint32_t dl_depth_overflow = 0;
+     uint32_t tex_unresolved = 0;   // draws that wanted a texture no load covered
+     uint32_t snapshots = 0;        // frames that copied the screen
+@@ -117,6 +118,16 @@
+     // has the GPU cull each eye's back faces. 0 (the default): the centre
+     // view's winding alone, as with the 3D off.
+     void set_eye_cull(float m);
++    // The microcode the next list starts in, by the address of its data
++    // segment. Only S2DEX2 matters, whose opcodes 01-0B are other commands
++    // than F3DEX2's; G_LOAD_UCODE inside a list is followed the same way.
++    void set_start_ucode(uint32_t data_addr);
++    // RenderDesc::clip_to_frame.
++    void set_clip_to_frame(bool on);
++    // RenderDesc::frame_size_from_image: a colour image as wide as one of
++    // these switches to it.
++    static constexpr int kMaxImageSizes = 8;
++    void set_image_sizes(const ScreenGeometry* sizes, int count);
+     // The display-list encoding the game's lists use (F3DEX2 by default).
+     void set_gbi(Gbi gbi);
+     // Draw off-screen colour images into textures of their own instead of
+--- a/tools/dl_test/refrender.cpp
++++ b/tools/dl_test/refrender.cpp
+@@ -279,7 +279,7 @@
+         const rt64_3ds::ScreenGeometry& g = opt_.geo;
+         int sx0 = (int)lroundf(g.screen_x((float)d.scissor[0])), sy0 = (int)lroundf(out_y((float)d.scissor[1]));
+         int sx1 = (int)lroundf(g.screen_x((float)d.scissor[2])), sy1 = (int)lroundf(out_y((float)d.scissor[3]));
+-        if (!opt_.bottom && d.scissor[0] <= 0 && d.scissor[2] >= g.w) { sx0 = 0; sx1 = 400; }
++        if (!opt_.bottom && !opt_.clip_to_frame && d.scissor[0] <= 0 && d.scissor[2] >= g.w) { sx0 = 0; sx1 = 400; }
+         if (sx0 < 0) sx0 = 0; if (sy0 < 0) sy0 = 0; if (sx1 > out_w_) sx1 = out_w_; if (sy1 > 240) sy1 = 240;
+         if (!cur_->screen) { sx0 = 0; sy0 = 0; sx1 = cur_->w; sy1 = cur_->h; }   // an image is its own clip
+         uint32_t l = d.othermode_l;
+--- a/tools/dl_test/refrender.h
++++ b/tools/dl_test/refrender.h
+@@ -18,6 +18,7 @@
+     bool model_images = false;
+     // Where the game's frame sits on the 400x240 output (DK64's 320x240 by default).
+     rt64_3ds::ScreenGeometry geo = rt64_3ds::ScreenGeometry::make(320, 240);
++    bool clip_to_frame = false;  // RenderDesc::clip_to_frame
+     // The touch screen instead (DrawRecord::screen 1): its draws alone on a
+     // 320x240 output, the frame centred at a whole scale as the renderer has it.
+     bool bottom = false;

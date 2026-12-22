@@ -27,6 +27,7 @@
 #include "ultramodern/ultramodern.hpp"
 
 #include "re2.hpp"
+#include "re2_render.hpp"
 #include "status_3ds.hpp"
 
 extern "C" void recomp_entrypoint(uint8_t* rdram, recomp_context* ctx);
@@ -130,6 +131,13 @@ const recomp3ds::ButtonMap BUTTONS[] = {
     { KEY_DLEFT, recomp3ds::N64_DLEFT }, { KEY_DRIGHT, recomp3ds::N64_DRIGHT },
 };
 
+const rt64_3ds::RenderDesc::FrameSize FRAME_SIZES[] = {
+    { re2::FRAME_SIZES[0].w, re2::FRAME_SIZES[0].h },
+    { re2::FRAME_SIZES[1].w, re2::FRAME_SIZES[1].h },
+    { re2::FRAME_SIZES[2].w, re2::FRAME_SIZES[2].h },
+};
+static_assert(sizeof(FRAME_SIZES) == sizeof(re2::FRAME_SIZES));
+
 // Log everything while the port is being brought up; settings.ini overrides.
 const recomp3ds::MenuDefault MENU_DEFAULTS[] = { { "log_level", 2 } };
 
@@ -204,6 +212,12 @@ int main() {
     desc.menu_default_count = sizeof(MENU_DEFAULTS) / sizeof(MENU_DEFAULTS[0]);
 
     desc.render.game_name = "ink-ribbon " INK_RIBBON_BUILD_ID;
+    desc.render.ends_frame = [](const OSTask& task) { return (uint32_t)task.t.ucode == re2::FRAME_END_UCODE; };
+    desc.render.frame_sizes = FRAME_SIZES;
+    desc.render.frame_size_count = sizeof(FRAME_SIZES) / sizeof(FRAME_SIZES[0]);
+    desc.render.frame_size_from_image = true;
+    desc.render.display_aspect = re2::DISPLAY_ASPECT;
+    desc.render.clip_to_frame = true;
     desc.null_renderer = access("sdmc:/3ds/ink-ribbon/NULLGFX.TXT", F_OK) == 0;
 
     re2::use_recompiled_rsp = access("sdmc:/3ds/ink-ribbon/RECOMPRSP.TXT", F_OK) == 0;

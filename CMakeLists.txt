@@ -110,6 +110,7 @@ endif()
 add_executable(ink-ribbon-headless
     src/main/main_headless.cpp
     src/main/host.cpp
+    src/main/list_check.cpp
     src/main/rom_stream.cpp
     src/game/audio.cpp
     src/game/boot.cpp
@@ -127,6 +128,18 @@ target_include_directories(ink-ribbon-headless PRIVATE
 target_compile_definitions(ink-ribbon-headless PRIVATE
     RE2_TRACE=$<BOOL:${RE2_TRACE}> RE2_NMR_IS_PATCHED=$<BOOL:${RE2_NMR_IS_PATCHED}>)
 target_compile_options(ink-ribbon-headless PRIVATE -Wall -Wextra -Wno-unused-parameter)
+if(RE2_NMR_IS_PATCHED)
+    # The 3DS renderer's interpreter and its reference renderer, for
+    # RE2_LIST_CHECK (src/main/list_tools.hpp).
+    set(RT64_3DS "${NMR}/../rt64-3ds")
+    add_library(ListReader STATIC
+        "${RT64_3DS}/src/renderer/rt64_3ds_dl.cpp"
+        "${RT64_3DS}/src/renderer/rt64_3ds_interp.cpp"
+        "${RT64_3DS}/tools/dl_test/refrender.cpp")
+    target_include_directories(ListReader PUBLIC "${RT64_3DS}/src/renderer" "${RT64_3DS}/tools/dl_test")
+    target_compile_options(ListReader PRIVATE -w)
+    target_link_libraries(ink-ribbon-headless PRIVATE ListReader)
+endif()
 # Export symbols so crash reports can name recompiled functions.
 target_link_options(ink-ribbon-headless PRIVATE -rdynamic)
 find_package(Threads REQUIRED)

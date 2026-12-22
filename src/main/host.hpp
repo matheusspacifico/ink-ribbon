@@ -43,6 +43,9 @@ namespace host {
     void count_display_list();
     void count_screen_update();
 
+    // Game time: retraces so far / 60, the clock of the --press script.
+    double game_seconds();
+
     // Buttons held right now by the --press script (N64 button bits), to
     // be ORed into what the controller reports. The script is a comma
     // separated list of TIME:BUTTON[+BUTTON...][:FRAMES], with TIME in
