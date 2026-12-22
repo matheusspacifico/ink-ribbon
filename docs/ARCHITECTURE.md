@@ -331,6 +331,32 @@ without input: four movies, the last one cut short, and the room overlay):
   The main thread, which decodes the MPEG, takes 66% of it, thread 3 10%, and
   9% is idle; waiting for the card takes 100 to 140 ms of most seconds.
 
+With ROM reads in the background and `status.txt` written by its own thread
+(build `cf59fc4`, same console and settings, 434 s without input, null
+renderer):
+
+| | `a1c7abf` | `cf59fc4` |
+| --- | --- | --- |
+| Underruns in the whole run | 414, in 79 seconds | 3, all in the first second |
+| Busy seconds with a card wait of 60 ms or more | 47, 46 with underruns | 51, none with underruns |
+| Seconds that create thread 4 or 5 again | 9, with 51 underruns | 9, none |
+| MusyX tasks a second in movies (30 needed) | 28.4 | 29.5 |
+| Events dropped because a game queue was full | 941 | 3 |
+| Longest card wait | 136 ms | 184 ms |
+| Movie frames a second, all movies | 10.7 | 10.6 |
+| Intro, frames 64 to 256 | 10.9 a second | 11.2 a second |
+| Main thread / idle, share of core 1 in movies | 68% / 9% | 65% / 13% |
+
+- **The sound is right.** By ear (project owner) nothing crackles any more: not
+  the movies, nor the zombies and gunshots of the room overlay. Leaving
+  with HOME and X works. The first room of a new game is still not measured.
+- The card is no faster, it is only no longer waited for by everyone.
+- All logged image tasks have the PC's hashes, and so do the 62 of 254 logged
+  voice blocks whose input the PC reference has too.
+- 29 of 32 host threads are in use.
+- Movies are as slow as before: the main thread still waits for its own data
+  and still needs most of core 1 to decode it.
+
 ## What is known about the game
 
 - Header: `NREE`, Rev 1, entry point `0x80000480`, 64 MiB cartridge.

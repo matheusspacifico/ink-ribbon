@@ -94,9 +94,10 @@ yet seen on a real GPU.
       per frame instead of 236. The recompiled MusyX was far too slow as
       well (ARCHITECTURE.md, "Measured on the Old 3DS"); it now has a native
       version, which takes 2 to 4 ms. Preemption has to be on. Movies run at
-      about 11 frames a second of 15 and crackle a little: what is left is
-      ROM reads that stop every game thread, and the CPU time of the MPEG
-      decoder on core 1.
+      about 11 frames a second of 15, with clean sound since ROM reads are
+      done in the background. What is left is the CPU time of the MPEG
+      decoder on core 1 and its own waits for the card. Later: 32-bit
+      registers (RECOMP_DESIGN section 4) or a native decoder.
 - [ ] rt64-3ds patches for this game: gather the four display lists of a
       frame, follow `G_LOAD_UCODE`, draw `G_BG_COPY` and `G_BG_1CYC`
       (ARCHITECTURE.md, "What differs for this game").
