@@ -281,6 +281,38 @@ results):
   Outside the movies it takes 3 to 17 ms and keeps its 30 runs, 12 to 17 of
   them with the room overlay. The first room of a new game is not measured.
 
+With MusyX native as well (build `a1c7abf`, same console and settings, 420 s
+without input: four movies, the last one cut short, and the room overlay):
+
+| | `1e1c99e` | `a1c7abf` |
+| --- | --- | --- |
+| MusyX task, movies with sound | 104 to 178 ms | 2 to 4 ms, longest 9.8 |
+| MusyX task, room overlay | 12 to 17 ms | about 2 ms |
+| MusyX tasks a second in movies (30 needed) | 5 to 8 | 28 to 29 |
+| Intro, frames 64 to 256 (with sound) | 5.1 a second | 10.9 a second |
+| Intro, frames 4 to 64 (without) | 9.5 a second | 10.3 a second |
+| Underruns, frames 64 to 256 | 42 | 34 |
+
+- MusyX takes under 10% of core 0 in a movie. None of its runs was left to the
+  microcode. Of 252 logged blocks with voices, 66 have an input the PC
+  reference also has; all 66 have the same output.
+- By ear (project owner): the zombies and gunshots of the room overlay are
+  clean, movies crackle a little. Leaving with HOME and X works.
+- Underruns are not a measure of the improvement: the game hands over a
+  buffer on every audio interrupt, mixed or not, so a late MusyX repeats old
+  sound instead of running dry.
+- **The crackling that is left comes from reading the ROM**, not from a lack
+  of CPU time. In the 134 seconds with a busy main thread, the 65 in which
+  no read made the game wait 40 ms or more had no underrun at all; of the 52 with
+  a wait of 60 ms or more, 51 had some. `do_dma` in the runtime reads the
+  card inside the game thread that asked, and only one game thread runs at a
+  time, so the MusyX thread stands still too, for up to 136 ms, with about
+  50 ms of sound queued. On the N64 a cartridge DMA runs beside the CPU.
+  Loading a scene has the same problem (13 underruns a second).
+- **Movies are now limited by core 1**: 10.8 frames a second instead of 15.
+  The main thread, which decodes the MPEG, takes 66% of it, thread 3 10%, and
+  9% is idle; waiting for the card takes 100 to 140 ms of most seconds.
+
 ## What is known about the game
 
 - Header: `NREE`, Rev 1, entry point `0x80000480`, 64 MiB cartridge.
