@@ -253,6 +253,19 @@ func = "func_8018152C_ovl02"
 before_vram = 0x8018184C # overlay 2 (movie player), end of a movie
 text = "re2_spin_wait(rdram, ctx);"
 
+# The movie player starts a sound when its frame counter equals the sound's
+# frame. On a slow host the counter can skip that frame between two checks;
+# the host then makes them equal (src/game/movie.cpp).
+[[patches.hook]]
+func = "func_801806F4_ovl02"
+before_vram = 0x80180754
+text = "re2_movie_sound_check(rdram, ctx, 0);"
+
+[[patches.hook]]
+func = "func_801806F4_ovl02"
+before_vram = 0x80180888
+text = "re2_movie_sound_check(rdram, ctx, 1);"
+
 # --- Diagnostics -------------------------------------------------------------
 
 # The scheduler thread has just received a message from its queue

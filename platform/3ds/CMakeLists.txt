@@ -60,6 +60,7 @@ add_executable(ink-ribbon
     status_3ds.cpp
     "${ROOT}/src/game/audio.cpp"
     "${ROOT}/src/game/boot.cpp"
+    "${ROOT}/src/game/movie.cpp"
     "${ROOT}/src/game/os.cpp"
     "${ROOT}/src/game/overlays.cpp"
     "${ROOT}/src/game/rsp.cpp")

@@ -102,8 +102,10 @@ about 10 ms per card read whatever the size. The stored ROM is hashed in
 64 KiB pieces at start. For this game the default cache is right: from a
 cold start into the first room (95 s, `--stream` on the PC, which simulates
 the cache) the game reads 4.2 MiB in 6605 reads and would wait for the card
-97 times, at most 30 times in one second, when the room loads. That is
-about 0.3 s at 10 ms a read **(verify on the console)**. 8 MiB of cache
+97 times, at most 30 times in one second, when the room loads. On
+the Old 3DS XL a read costs more than that: 148 reads made the game wait
+5.1 s in all, about 35 ms each and 170 ms at worst, so expect some 3 s for
+the 97. 8 MiB of cache
 would save 13 of the 97, and 32 KiB blocks would cost 50 more.
 `rom_find.cpp` first looks for the ROM under other
 names and byte orders and, by hash, moves or converts it into place.
@@ -198,6 +200,30 @@ export must have LF line endings: on the reference machine
     3dslink's network console, creates an empty `log.txt`, and then turns
     the wireless off. `main_3ds.cpp` clears `__3dslink_host` first, so the
     log always goes to the card.
+
+### Measured on the Old 3DS
+
+One run of 320 s on an Old 3DS XL, null renderer, build `a8dddc1`; the game
+on core 1, RSP tasks on core 0. Times are by the clock.
+
+| | Average | Longest |
+| --- | --- | --- |
+| MusyX task (30 a second needed) | 5.7 ms | 18.7 ms |
+| "decode video frame" (one per movie frame) | 121.5 ms | 126.9 ms |
+| "fill double buffer" (one per movie frame) | 114.9 ms | 115.5 ms |
+| "resize" (six per picture) | 120.6 ms | 125.5 ms |
+
+- A movie frame has 4 retraces, 67 ms. Its two tasks take 236 ms, so the
+  intro lasts about 90 s instead of 21.
+- The RSP tasks share one thread, so during a movie MusyX gets 9 or 10 runs
+  a second instead of 30 and the sound has gaps.
+- The game's own part of a movie, MPEG decoding included, is not the
+  problem: the main thread uses about 18% of its core at that speed, some
+  60 ms per frame, and the core is idle 74% of the time.
+- "Decode video frame" handles 240x120 pixels: about 1100 CPU cycles per
+  pixel, nearly all of it emulating the RSP's vector unit one lane at a
+  time.
+- Hashing the ROM takes about 45 s of the 47 s before the game starts.
 
 ## What is known about the game
 

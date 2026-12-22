@@ -26,6 +26,9 @@ void re2_spin_wait(uint8_t* rdram, void* ctx);
 /* Whether an RSP task of the movie player has been queued and has not
  * finished. Checked before each step of the movie's state machine. */
 int re2_movie_task_pending(uint8_t* rdram);
+/* Before the movie player compares its frame counter with the next sound's
+ * frame; `which` is 0 or 1 for the first or second comparison. */
+void re2_movie_sound_check(uint8_t* rdram, void* ctx, int which);
 
 /* Host versions of four libultra thread functions (src/game/os.cpp). They
  * are "ignored" in the recompiler config, so the game calls them with the

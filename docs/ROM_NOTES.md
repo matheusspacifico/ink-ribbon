@@ -604,6 +604,13 @@ and overlay 2's `0x8018152C`):
   fill's SP-done message is then taken for the decode's. Seen on the PC
   with 60 ms added to every task and only state 1 made to wait: 260 fills
   but 4 decodes.
+- Sounds: `0x801806F4` compares the frame counter `0x801344D4`, made
+  even, with the frame of the next entry of two lists, and starts the sound
+  only if they are *equal*. Thread 2 calls it once per decoded frame. If the
+  decoding is slow the counter moves by 4 between some calls. The intro's
+  sound is due at 188; on the Old 3DS the whole movie was silent, and on
+  the PC the same happens with 50 ms added to each frame's decoding: the counter goes from 186 to 190. A hook makes a skipped frame
+  count as reached (`src/game/movie.cpp`).
 - The host therefore checks the flag before every state (RECOMP_DESIGN,
   section 7).
 - Thread 2 (`0x8018152C`) reads and decodes the stream and follows the

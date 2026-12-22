@@ -182,7 +182,7 @@ All in `sdmc:/3ds/ink-ribbon/`:
 | --- | --- |
 | `ink-ribbon.3dsx` | only if started from the card instead of with `3dslink` |
 | `re2.n64.us.1.1.z64` | the ROM. Any file name works the first time: it is found by its hash and renamed. The whole file is hashed at every start |
-| `log.txt`, `log.prev.txt` | the log of this run and of the one before. rt64-3ds kept it open for the whole run, and after the first long run it was not on the card; `patches/rt64-3ds/0001-*` closes it every 2 seconds and at exit **(verify on the console)** |
+| `log.txt`, `log.prev.txt` | the log of this run and of the one before. rt64-3ds kept it open for the whole run, and after the first long run it was not on the card; `patches/rt64-3ds/0001-*` closes it every 2 seconds and at exit, which fixed it |
 | `status.txt` | what the game is doing (retraces, tasks, audio level, running function, what each thread waits on, average and longest time of each RSP microcode), from `platform/3ds/status_3ds.cpp`; also on the touch screen. Independent of `log.txt` and closed after every line, so it survives a freeze |
 | `settings.ini` | written by the touch-screen menu |
 | `NULLGFX.TXT` | if a file of this name exists, display lists are accepted and not drawn. For telling a CPU problem from a renderer problem |
