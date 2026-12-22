@@ -1,0 +1,118 @@
+Close log.txt regularly and at exit instead of keeping it open
+
+The platform opened log.txt once, flushed and fsync'd it, and never closed
+it. On an Old 3DS XL that file (98 KB by its own size while the game ran)
+was not on the card after leaving through the HOME Menu, while a file that is
+closed after every line was. Now the writer thread closes it at every
+log_sync and at least every 2 seconds, log_flush closes it, and lines after
+log_flush close it one by one. The next write opens it again to append.
+
+--- a/src/platform/log.cpp
++++ b/src/platform/log.cpp
+@@ -26,7 +26,12 @@
+ 
+ char g_line[512];
+ int g_len = 0;
++// Open only while there is something to write (close_file); guarded, with
++// what is written to it, by g_file_lock.
+ FILE* g_file = nullptr;
++char g_path[192] = "";          // empty: there is no log file
++LightLock g_file_lock;
++bool g_close_each = false;      // after log_flush: closed after every line
+ LightLock g_lock;
+ 
+ // The ring the writer drains (guarded by g_ring_lock, never held over I/O).
+@@ -67,12 +72,31 @@
+ volatile u64 g_write_since = 0;
+ 
+ void write_file(const char* p, size_t n) {
++    LightLock_Lock(&g_file_lock);
++    if (g_path[0] != '\0') {
++        g_write_since = svcGetSystemTick() | 1;
++        if (g_file == nullptr) g_file = fopen(g_path, "a");
++        if (g_file != nullptr) {
++            fwrite(p, 1, n, g_file);
++            fflush(g_file);
++        }
++        g_write_since = 0;
++    }
++    LightLock_Unlock(&g_file_lock);
++}
++
++// Closing is what makes the file's contents and its directory entry last: on
++// an Old 3DS a log kept open for a whole run, fsync'd and left to the end of
++// the process, was not on the card afterwards. The next write opens it again.
++void close_file() {
++    LightLock_Lock(&g_file_lock);
+     if (g_file != nullptr) {
+         g_write_since = svcGetSystemTick() | 1;
+-        fwrite(p, 1, n, g_file);
+-        fflush(g_file);
++        fclose(g_file);
++        g_file = nullptr;
+         g_write_since = 0;
+     }
++    LightLock_Unlock(&g_file_lock);
+ }
+ 
+ // Moves what the ring holds to the card; returns whether anything was written.
+@@ -103,15 +127,16 @@
+ // log_sync: what is written goes to the card itself at the next pass (a
+ // freeze's lines would otherwise be lost with the power-off that ends it).
+ volatile bool g_sync_request = false;
++constexpr int kClosePasses = 40;     // and at least every 2 s of 50 ms passes
+ 
+ void writer_thread(void*) {
++    int passes = 0;
+     while (g_writer_run) {
+         drain_ring();
+-        if (g_sync_request && g_file != nullptr) {
++        if (g_sync_request || ++passes >= kClosePasses) {
+             g_sync_request = false;
+-            g_write_since = svcGetSystemTick() | 1;
+-            fsync(fileno(g_file));
+-            g_write_since = 0;
++            passes = 0;
++            close_file();
+         }
+         svcSleepThread(50 * 1000000ll);
+     }
+@@ -121,6 +146,7 @@
+ void queue_line(const char* p, size_t n) {
+     if (g_writer == nullptr) {       // before the writer starts: straight out
+         write_file(p, n);
++        if (g_close_each) close_file();
+         return;
+     }
+     LightLock_Lock(&g_ring_lock);
+@@ -224,9 +250,10 @@
+ void recomp3ds::log_init(const char* base_path) {
+     LightLock_Init(&g_lock);
+     LightLock_Init(&g_ring_lock);
+-    char path[192];
+-    snprintf(path, sizeof(path), "%s/log.txt", base_path);
+-    g_file = fopen(path, "w");
++    LightLock_Init(&g_file_lock);
++    snprintf(g_path, sizeof(g_path), "%s/log.txt", base_path);
++    g_file = fopen(g_path, "w");
++    if (g_file == nullptr) g_path[0] = '\0';
+     // 3dslink owns stdout and stderr through its own socket devoptab; leave
+     // that alone.
+     if (__3dslink_host.s_addr == 0) {
+@@ -378,7 +405,8 @@
+ // starved whenever the game kept core 0 busy, and below the timer thread the
+ // stall watch's report of that thread spinning never reached the card.
+ void recomp3ds::log_start_writer() {
+-    if (g_writer != nullptr || g_file == nullptr) return;
++    if (g_writer != nullptr || g_path[0] == '\0') return;
++    close_file();
+     g_writer_run = true;
+     g_writer = threadCreate(writer_thread, nullptr, 16 * 1024, 0x27, 0, false);
+ }
+@@ -399,4 +427,6 @@
+         g_writer = nullptr;
+     }
+     drain_ring();
++    g_close_each = true;
++    close_file();
+ }
