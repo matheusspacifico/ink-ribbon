@@ -89,7 +89,9 @@ yet seen on a real GPU.
       cost of the recompiled MusyX and movie microcode on the ARM11.
       Runs through the opening, two movies and what is between them; the
       costs are in ARCHITECTURE.md, "Measured on the Old 3DS".
-- [ ] Movies at full speed: they run at about a quarter of it.
+- [ ] Movies at full speed: with recompiled microcode they ran at about a
+      quarter of it. Their tasks now have native versions, equal byte for
+      byte on the PC; to be measured on the console.
 - [ ] rt64-3ds patches for this game: gather the four display lists of a
       frame, follow `G_LOAD_UCODE`, draw `G_BG_COPY` and `G_BG_1CYC`
       (ARCHITECTURE.md, "What differs for this game").

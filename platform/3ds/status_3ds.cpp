@@ -77,6 +77,9 @@ void describe_microcodes(char* out, size_t size) {
         unsigned average = times[i].average_us / 100, max = times[i].max_us / 100;
         used += (size_t)snprintf(out + used, size - used, "| %s %lu runs, average %u.%u ms, max %u.%u ms ",
             times[i].name, (unsigned long)times[i].runs, average / 10, average % 10, max / 10, max % 10);
+        if (times[i].not_native != 0 && used + 80 < size) {
+            used += (size_t)snprintf(out + used, size - used, "(%lu not native) ", (unsigned long)times[i].not_native);
+        }
     }
 }
 

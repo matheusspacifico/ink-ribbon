@@ -541,8 +541,7 @@ submitted):
 
 - The "resize" task (`0x80031460`) is not only for movies: it is the first
   custom task the game runs, 18 times during the opening screens, six per
-  call of `0x8009EF50` (which loops six times, advancing a source pointer;
-  presumably scaling an image in strips **(verify)**).
+  call of `0x8009EF50`, which scales a picture in six strips.
 - About 11 seconds in, the game maps overlay 3, then overlay 2, whose entry
   `0x80180CD0` is called through `overlay_load_and_call`. Overlay 2 submits
   `0x80184470` (decode video frame) three times and `0x80184970` (fill
@@ -569,11 +568,49 @@ when each task starts on the PC build):
   (60 passes of two rows), `0x060013BF` and 0x840. The ninth is written to
   `SP_WR_LEN` as it is: 0x3C0 bytes per row, 2 rows, 0x60 bytes skipped
   after each row, which is a 240-pixel row of 32-bit pixels placed in a
-  264-pixel-wide buffer **(verify the buffer width against the code that
-  allocates it)**. So the microcode relies on the row count and skip
-  fields of the SP DMA length register.
+  264-pixel-wide buffer (0x840, the tenth argument, is two such rows). So
+  the microcode relies on the row count and skip fields of the SP DMA length
+  register.
 - The other two overlay 2 tasks (`0x80184060`, `0x801847E0`) are not
   submitted during the intro movie.
+
+What the three tasks that run compute (read from the microcode; checked byte
+for byte against it by `RE2_RSP_CHECK`, RECOMP_DESIGN section 5):
+
+- **Decode video frame.** Arguments (words): luma, Cb, Cr, output, width,
+  height (not used), row pairs per pass, passes, output DMA length, output
+  step per pass; five colour factors at 0x40, and the chroma centre and
+  limit at 0x50. Luma is full size, chroma half size both ways and not
+  interpolated. R = f4 Y + f0 Cr, G = f4 Y - f1 Cr - f2 Cb, B = f4 Y + f3 Cb,
+  with each product rounded down and the sums clamped to 0..255; the
+  factors are 0.582 for luma and 0.701, 0.357, 0.172 and 0.886 for chroma,
+  half of the usual ones, so luma 255 alone comes out as 148. Two oddities:
+  - The game asks for two row pairs per pass, but the microcode loads and
+    stores one. It computes the second from bytes that are not luma and
+    never copies the result out: half its work is wasted, on the N64 too.
+  - It loads twice the chroma it needs; the end of the Cr load lands in the
+    output buffer, so the first 28 pixels of every even row have chroma
+    bytes as alpha. Alpha is 0 elsewhere.
+- **Fill double buffer.** Arguments: input, output, bytes per pass, rows per
+  pass, passes, remaining rows (not used), DMA length and skip, step per
+  pass; set up by `0x8009EC98`. Every output byte becomes the average of
+  itself and the input byte, rounded down. The input is the frame just
+  decoded and the output the other framebuffer, so what is shown between
+  two decoded frames is presumably a blend of both **(verify)**.
+- **Resize.** Arguments: input, output, output width, rows, x step, y step,
+  output step, (not used), x start, y start; steps and positions are 16.16.
+  Input is 24-bit, blue first, 320 pixels wide (built into the microcode);
+  output 16-bit with alpha 1. Bilinear, with 14-bit weights and each of the
+  four products rounded down, then rounded to 5 bits by adding 4. If a
+  pixel differs from its left neighbour by less than a threshold (0x62) in
+  all three channels, it adds the neighbour's low 3 bits instead: a dither
+  against banding. `0x8009EF50` takes the threshold from a lookup
+  (`0x80031A20`); it was 0, which switches this off, in every run whose
+  arguments were logged.
+  When scaling to 356 pixels the last ones are sampled past column 319: from
+  the start of the next row and, for the lower row, from DMEM that already
+  holds the start of the output row.
+- None of these, nor MusyX, depends on what the previous task left in DMEM.
 
 How a movie is driven (read from `0x8009F60C`, `0x8009F834`, `0x8009EC1C`
 and overlay 2's `0x8018152C`):

@@ -63,7 +63,8 @@ add_executable(ink-ribbon
     "${ROOT}/src/game/movie.cpp"
     "${ROOT}/src/game/os.cpp"
     "${ROOT}/src/game/overlays.cpp"
-    "${ROOT}/src/game/rsp.cpp")
+    "${ROOT}/src/game/rsp.cpp"
+    "${ROOT}/src/game/rsp_native.cpp")
 target_include_directories(ink-ribbon PRIVATE "${GENERATED}/funcs" "${GENERATED}" ${RECOMP_INCLUDES})
 target_compile_options(ink-ribbon PRIVATE -O2 -fno-strict-aliasing -Wall -Wextra -Wno-unused-parameter)
 set_source_files_properties(main_3ds.cpp PROPERTIES COMPILE_DEFINITIONS "INK_RIBBON_BUILD_ID=\"${BUILD_ID}\"")

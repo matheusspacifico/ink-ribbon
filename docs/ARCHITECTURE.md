@@ -225,6 +225,9 @@ on core 1, RSP tasks on core 0. Times are by the clock.
   time.
 - Hashing the ROM takes about 45 s of the 47 s before the game starts.
 
+Since then the three image tasks in the table have native versions
+(RECOMP_DESIGN section 5). Their times on the console are not measured yet.
+
 ## What is known about the game
 
 - Header: `NREE`, Rev 1, entry point `0x80000480`, 64 MiB cartridge.

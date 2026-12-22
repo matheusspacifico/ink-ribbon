@@ -116,6 +116,8 @@ add_executable(ink-ribbon-headless
     src/game/os.cpp
     src/game/overlays.cpp
     src/game/rsp.cpp
+    src/game/rsp_check.cpp
+    src/game/rsp_native.cpp
     src/game/trace.cpp)
 target_include_directories(ink-ribbon-headless PRIVATE
     "${GENERATED}/funcs" "${GENERATED}" ${RECOMP_INCLUDES})
@@ -141,6 +143,8 @@ if(RE2_WINDOWED)
         src/game/os.cpp
         src/game/overlays.cpp
         src/game/rsp.cpp
+        src/game/rsp_check.cpp
+        src/game/rsp_native.cpp
         src/game/trace.cpp)
     set(RT64_DIR "${CMAKE_SOURCE_DIR}/lib/rt64")
     target_include_directories(ink-ribbon PRIVATE

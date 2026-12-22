@@ -41,6 +41,8 @@ build/pc/ink-ribbon rom/baserom.us.rev1.z64 [--seconds N] [--mem 8] [--verbose] 
 tools/build_3ds.sh          # 3DS build -> build/3ds/ink-ribbon.3dsx (patched runtime in build/3ds/src/)
 tools/build_pc.sh --3ds-runtime   # headless PC build on the 3DS's patched runtime -> build/pc-3dsrt/
                             # its --stream reads the ROM from the file on demand, as the 3DS does
+RE2_RSP_CHECK=1 build/pc/ink-ribbon-headless ...   # native RSP tasks against the microcode;
+                            # must end with "[check] ok: 0 differences"
 # both take --press "45:down,47:a,..." (scripted controller input; syntax in src/main/host.hpp)
 tools/measure_arm_size.sh [O2-gpr64 ...]   # size of generated/ compiled for ARM
 tools/hello3ds/build.sh   # 3DS smoke test -> build/hello3ds/hello3ds.3dsx

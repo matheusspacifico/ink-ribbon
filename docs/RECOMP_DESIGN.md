@@ -162,9 +162,14 @@ because a wrong replacement would look like any other porting bug.
   `ignored` in the recompiler config (two of the names are ignored by
   N64Recomp itself). `tools/recompile.sh` fails if any of them, or any
   function the recompiler had to guess, appears in the output.
-- **Decided by the project owner:** MusyX audio and the five movie/image
-  tasks are recompiled with RSPRecomp, not replaced by HLE, and movies are
-  not skipped. Graphics (F3DEX2.Rej, S2DEX2) is the renderer's job.
+- **Decided by the project owner:** the three movie/image tasks that the
+  game has been seen to run ("decode video frame", "fill double buffer" and
+  "resize") are rewritten as native C++, because the recompiled microcode
+  needs about 120 ms for each on an Old 3DS (ARCHITECTURE.md, "Measured on
+  the Old 3DS"). MusyX and the other two movie tasks stay recompiled with
+  RSPRecomp. Movies are not skipped. Graphics (F3DEX2.Rej, S2DEX2) is the
+  renderer's job. (Until the first console run the decision was to replace
+  nothing.) See "Native versions" below.
 
 ### Recompiling (`tools/recompile_rsp.sh`)
 
@@ -211,7 +216,8 @@ address:
 | `task.ucode` | Goes to |
 | --- | --- |
 | `0x8001F7C0`, `0x8001B740` (type 1) | renderer, unchanged |
-| `0x80184060`, `0x80184470`, `0x801847E0`, `0x80184970`, `0x80031460` (type 1) | SP task thread, recompiled microcode |
+| `0x80184470`, `0x80184970`, `0x80031460` (type 1) | SP task thread, native version |
+| `0x80184060`, `0x801847E0` (type 1) | SP task thread, recompiled microcode |
 | `0x800B2700` (type 2) | SP task thread, recompiled MusyX (stock route) |
 | anything else | unchanged: stock routing, and `get_rsp_microcode` fails loudly for an unknown non-graphics task |
 
@@ -243,10 +249,11 @@ returns a wrapper that makes two corrections around it:
 - **DMEM outside the data block persists between tasks.** `run_task`
   always loads 0xF80 bytes from `ucode_data`; `rspboot` loads only
   `ucode_data_size` (0x80 for the movie/image tasks, 0x800 for MusyX) and
-  leaves the rest of DMEM as the previous task left it. Whether the movie
-  tasks rely on that is not known **(verify)**, so the wrapper keeps a
+  leaves the rest of DMEM as the previous task left it. The wrapper keeps a
   copy of DMEM from the end of the previous task and restores everything
-  from `ucode_data_size` up to `0xFC0` before running.
+  from `ucode_data_size` up to `0xFC0` before running. The four tasks seen
+  running do not rely on it: with noise there instead they write the same
+  bytes (`RE2_RSP_CHECK`, below). The other two are not known.
 
 **SP DMA.** librecomp's `DO_DMA_READ`/`DO_DMA_WRITE` copy "register value
 + 1" bytes. The movie microcode writes two picture rows per DMA using the
@@ -267,6 +274,39 @@ a copy of it and gives the microcode library that copy first in its
 include path; the submodule and everything else built from it are
 untouched. Both this and the DMA fix are runtime bugs, not game quirks,
 and could go upstream.
+
+### Native versions (`src/game/rsp_native.cpp`)
+
+What each task computes is in ROM_NOTES, "FMV". The native versions were
+written from the microcode, not from mupen64plus-rsp-hle, and write the
+same bytes to RDRAM as it does, side effects included. They keep the
+microcode's interface: arguments from the start of DMEM. If the arguments
+are outside what a version reproduces it returns false before writing
+anything and the wrapper runs the recompiled microcode, with a message in
+the log. DMEM is not written; nothing reads what these tasks leave there.
+
+The recompiled versions stay in every build: `RE2_RSP=recompiled` on the PC
+and a file `RECOMPRSP.TXT` on the SD card select them.
+
+**The check.** With `RE2_RSP_CHECK=1` the PC executables run every RSP task
+several times on copies of the game's memory first (`src/game/rsp_check.cpp`)
+and compare all 16 MiB that a task can address:
+
+- microcode against native version on the game's data;
+- the same on made-up data, for what the game's data does not reach: noise
+  as the picture, and random dither thresholds for "resize", whose dither
+  the game has only been seen to switch off;
+- for every task, MusyX included, the microcode against itself with noise in
+  the DMEM that was not loaded for it.
+
+The report ends with `[check] ok: 0 differences` or `FAILED`. Result, on both
+runtimes: 0 differences in the intro movie, the attract movie and all resize
+tasks of a 110 s run with no input (522 decodes, 520 fills, 54 resizes, 3293
+MusyX tasks) and in a new game up to the first room.
+
+The check compares x86 code. For the ARM build each logged run of a native
+task also prints a hash of its output, which must be the same in the
+console's `log.txt` and in a `--verbose` run on the PC.
 
 Not modelled: `SP_STATUS`. Each task ends by setting a signal bit and
 executing `break`; RSPRecomp drops the status write and the runtime's

@@ -1,4 +1,5 @@
-// RSP tasks: which go to the renderer, which run recompiled microcode.
+// RSP tasks: which go to the renderer, which run recompiled microcode, which
+// have a native version (rsp_native.cpp).
 // The design and the reasons are in docs/RECOMP_DESIGN.md, section 5.
 //
 // The microcode functions come from generated/rsp/ (tools/recompile_rsp.sh).
@@ -16,6 +17,10 @@
 
 #include "re2.hpp"
 #include "re2_host.h"
+#include "rsp_native.hpp"
+
+bool re2::use_recompiled_rsp = false;
+re2::RspCheck* re2::rsp_check = nullptr;
 
 extern RspUcodeFunc rsp_musyx;
 extern RspUcodeFunc rsp_fmv_resize;
@@ -31,19 +36,27 @@ struct Microcode {
     uint32_t type;       // task.type as the game writes it
     RspUcodeFunc* func;
     const char* name;
+    rsp_native::Func* native = nullptr; // used instead of func when it can
+    // Which argument words hold the output's address, the distance between
+    // its parts and their number, for hash_output.
+    uint8_t out_arg = 0, step_arg = 0, count_arg = 0;
     std::atomic<uint64_t> runs{ 0 };
     // Written by the SP task thread only. The total wraps after 71 minutes
     // inside one microcode.
     std::atomic<uint32_t> finished{ 0 }, total_us{ 0 }, max_us{ 0 };
+    // Runs the native version left to the microcode.
+    std::atomic<uint32_t> not_native{ 0 };
 };
 
 Microcode microcodes[] = {
     { 0x800B2700, M_AUDTASK, rsp_musyx, "musyx" },
-    { 0x80031460, M_GFXTASK, rsp_fmv_resize, "resize" },
+    { 0x80031460, M_GFXTASK, rsp_fmv_resize, "resize", rsp_native::resize, 1, 6, 3 },
     { 0x80184060, M_GFXTASK, rsp_fmv_80184060, "fmv_80184060" },
-    { 0x80184470, M_GFXTASK, rsp_fmv_decode_frame, "fmv_decode_frame" },
+    { 0x80184470, M_GFXTASK, rsp_fmv_decode_frame, "fmv_decode_frame", rsp_native::decode_frame,
+      3, 9, 7 },
     { 0x801847E0, M_GFXTASK, rsp_fmv_801847E0, "fmv_801847E0" },
-    { 0x80184970, M_GFXTASK, rsp_fmv_fill_double_buffer, "fmv_fill_double_buffer" },
+    { 0x80184970, M_GFXTASK, rsp_fmv_fill_double_buffer, "fmv_fill_double_buffer",
+      rsp_native::fill_double_buffer, 1, 7, 4 },
 };
 
 Microcode* find_microcode(uint32_t text) {
@@ -107,6 +120,23 @@ void dump_task(uint8_t* rdram, const char* name, const uint32_t* args) {
     }
 }
 
+// FNV-1a over the words of a movie/image task's output. Logged for a few
+// runs, so that a console's log can be compared with the PC's: a movie has
+// the same frames on both.
+uint32_t hash_output(uint8_t* rdram, const Microcode& m, const uint32_t* args) {
+    uint32_t addr = args[m.out_arg] & 0xFFFFF8;
+    uint32_t size = args[m.step_arg] * args[m.count_arg];
+    if (addr >= 0x400000 || size > 0x400000 - addr) {
+        return 0;
+    }
+    const uint32_t* p = reinterpret_cast<const uint32_t*>(rdram + addr);
+    uint32_t hash = 2166136261u;
+    for (uint32_t i = 0; i < size / 4; i++) {
+        hash = (hash ^ p[i]) * 16777619u;
+    }
+    return hash;
+}
+
 // What the SP task thread calls for every task we recognise. On entry
 // librecomp has copied the task header to DMEM 0xFC0 and 0xF80 bytes from
 // task.ucode_data to DMEM 0.
@@ -123,13 +153,14 @@ RspExitReason run_microcode(uint8_t* rdram, uint32_t ucode_addr) {
     }
 
     uint64_t n = ++current->runs;
-    if (re2::verbose && (n <= 4 || (n & (n - 1)) == 0)) {
+    bool log = re2::verbose && (n <= 4 || (n & (n - 1)) == 0);
+    if (log) {
         printf("[%6u ms] [rsp] %s run %" PRIu64 ": data 0x%08" PRIX32 " size 0x%" PRIX32
                ", data_ptr 0x%08" PRIX32 "\n", re2::now_ms(), current->name, n,
                (uint32_t)header->t.ucode_data, (uint32_t)header->t.ucode_data_size,
                (uint32_t)header->t.data_ptr);
         printf("[rsp]   data words:");
-        for (uint32_t i = 0; i < 0x30 && i < loaded; i += 4) {
+        for (uint32_t i = 0; i < 0x80 && i < loaded; i += 4) {
             printf(" %08" PRIX32, RSP_MEM_W_LOAD(i, 0));
         }
         printf("\n");
@@ -141,12 +172,27 @@ RspExitReason run_microcode(uint8_t* rdram, uint32_t ucode_addr) {
         args[i] = RSP_MEM_W_LOAD(i * 4, 0);
     }
 
+    if (re2::rsp_check != nullptr) {
+        re2::rsp_check(rdram, ucode_addr, { current->name, current->func, current->native, loaded });
+    }
+
     running.store(current);
     uint32_t start = re2::timer_start();
     if (int delay = current->type == M_AUDTASK ? audio_delay_ms : movie_delay_ms) {
         std::this_thread::sleep_for(std::chrono::milliseconds(delay));
     }
-    RspExitReason reason = current->func(rdram, ucode_addr);
+    RspExitReason reason = RspExitReason::Broke;
+    bool native = current->native != nullptr && !re2::use_recompiled_rsp;
+    if (native && !current->native(rdram)) {
+        native = false;
+        if (current->not_native++ == 0) {
+            fprintf(stderr, "[rsp] %s: arguments the native version does not handle; using the microcode\n",
+                    current->name);
+        }
+    }
+    if (!native) {
+        reason = current->func(rdram, ucode_addr);
+    }
     uint32_t us = re2::timer_elapsed_us(start);
     running.store(nullptr);
     current->total_us += us;
@@ -154,6 +200,11 @@ RspExitReason run_microcode(uint8_t* rdram, uint32_t ucode_addr) {
         current->max_us = us;
     }
     ++current->finished;
+    if (log && current->native != nullptr) {
+        printf("[rsp] %s run %" PRIu64 " output hash %08" PRIX32 "\n", current->name, n,
+               hash_output(rdram, *current, args));
+        fflush(stdout);
+    }
 
     if (dump_dir != nullptr && n == dump_run) {
         dump_task(rdram, current->name, args);
@@ -203,7 +254,7 @@ size_t re2::microcode_times(MicrocodeTime* out, size_t max) {
     for (const Microcode& m : microcodes) {
         uint32_t runs = m.finished.load();
         if (runs != 0 && n < max) {
-            out[n++] = { m.name, runs, m.total_us.load() / runs, m.max_us.load() };
+            out[n++] = { m.name, runs, m.total_us.load() / runs, m.max_us.load(), m.not_native.load() };
         }
     }
     return n;
@@ -214,6 +265,10 @@ void re2::print_rsp_counts() {
         uint32_t finished = m.finished.load();
         printf("[rsp] %-22s 0x%08" PRIX32 ": %" PRIu64 " runs, average %" PRIu32 " us, max %" PRIu32 " us\n",
                m.name, m.text, m.runs.load(), finished ? m.total_us.load() / finished : 0, m.max_us.load());
+        if (m.native != nullptr) {
+            printf("[rsp] %-22s %s, %" PRIu32 " runs left to the microcode\n", "",
+                   re2::use_recompiled_rsp ? "native version switched off" : "native", m.not_native.load());
+        }
     }
     printf("[rsp] the movie waited for a task on %" PRIu32 " retraces\n", movie_waits.load());
     if (const Microcode* m = running.load()) {

@@ -12,6 +12,8 @@
 //   settings.ini         the touch-screen menu's settings
 //   NULLGFX.TXT          if present, display lists are accepted and not
 //                        drawn: tells CPU problems from renderer problems
+//   RECOMPRSP.TXT        if present, movies and pictures use the recompiled
+//                        RSP microcode instead of the native versions (slow)
 #include <cinttypes>
 #include <cstdio>
 #include <string>
@@ -202,6 +204,9 @@ int main() {
 
     desc.render.game_name = "ink-ribbon " INK_RIBBON_BUILD_ID;
     desc.null_renderer = access("sdmc:/3ds/ink-ribbon/NULLGFX.TXT", F_OK) == 0;
+
+    re2::use_recompiled_rsp = access("sdmc:/3ds/ink-ribbon/RECOMPRSP.TXT", F_OK) == 0;
+    status::note("movie and image tasks: %s", re2::use_recompiled_rsp ? "recompiled microcode" : "native");
 
     status::note("starting the platform, %s renderer", desc.null_renderer ? "null" : "real");
     return recomp3ds::run(desc);

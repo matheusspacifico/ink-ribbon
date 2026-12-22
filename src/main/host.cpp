@@ -149,6 +149,7 @@ void watchdog(int seconds, void (*extra_report)()) {
     }
     host::print_rom_stream_report();
     re2::print_rsp_counts();
+    re2::print_rsp_check();
     re2::print_trace();
     re2::print_thread_stacks();
     fflush(nullptr);
@@ -214,6 +215,13 @@ bool host::register_game(const Options& options) {
     recomp::register_game(game);
 
     re2::register_overlays();
+
+    // docs/TOOLCHAIN.md, "Desktop build".
+    const char* rsp = getenv("RE2_RSP");
+    re2::use_recompiled_rsp = rsp != nullptr && strcmp(rsp, "recompiled") == 0;
+    if (getenv("RE2_RSP_CHECK") != nullptr) {
+        re2::rsp_check = re2::check_rsp_task;
+    }
 
     if (options.stream) {
         use_rom_stream();
