@@ -755,6 +755,32 @@ video with RSP-assisted decoding, and overlay 2 is the movie player.
 main also contains the IJG JPEG library (its message table and the
 `Copyright (C) 1994, Thomas G. Lane` string are in rodata), a CPU decoder.
 
+## Cartridge reads
+
+Read from the disassembly; which threads ask was logged on the PC.
+
+- `rom_read` (`0x800888EC`) only swaps its arguments and calls `0x80088764`
+  (destination, cartridge offset, size), its only caller. That one splits the
+  read into DMAs of 0x1000 bytes (`0x8012BAF0` = 1 switches the splitting on,
+  `0x8012BAF4` is the size), starts each with `osPiStartDma` and blocks until it
+  is complete, then calls `osYieldThread`. `0x8012BAF8` counts the reads in
+  progress and `0x8012BAFC` the most there were at once; only a debug display
+  reads that. Threads 1, 2, 4 and 5 were seen reading this way.
+- MusyX gets a table of eight host functions (`0x8012BAC0`, copied to
+  `0x80143FF0`). The fifth is `0x80088724` (list, count, queue): it runs a list
+  of DMAs, 12 bytes per item (destination, cartridge offset, size), and sends a
+  message to the queue at the end. MusyX's block handler (`0x800A48E4`, seen on
+  thread 3) starts one list per run for the samples its voices need, and waits
+  for the previous run's list before it does anything else. So samples are
+  streamed from the cartridge all the time, and a late list delays the sound.
+- Every DMA of both kinds completes into the queue `0x8012BD30`. Thread 9
+  (`0x80088668`) takes the message: while a list is active (`0x8012BCB0`, one
+  byte) it starts the list's next item or, after the last, sends the list's
+  message; otherwise it passes the message on to `0x8012BCF8`, where all callers
+  of `0x80088764` wait. It cannot tell a read's completion from a list's.
+- Save data (`0x8009BF04`, `0x8009C0C4`) uses `osEPiStartDma` with a queue of
+  its own (`0x80132140`) and waits for each transfer.
+
 ## Files on the cartridge
 
 ### File table

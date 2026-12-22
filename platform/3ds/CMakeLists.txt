@@ -67,6 +67,7 @@ add_executable(ink-ribbon
     "${ROOT}/src/game/musyx_native.cpp"
     "${ROOT}/src/game/os.cpp"
     "${ROOT}/src/game/overlays.cpp"
+    "${ROOT}/src/game/rom_read.cpp"
     "${ROOT}/src/game/rsp.cpp"
     "${ROOT}/src/game/rsp_native.cpp")
 target_include_directories(ink-ribbon PRIVATE "${GENERATED}/funcs" "${GENERATED}" ${RECOMP_INCLUDES})

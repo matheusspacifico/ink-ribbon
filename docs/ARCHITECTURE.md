@@ -107,6 +107,17 @@ the Old 3DS XL a read costs more than that: 148 reads made the game wait
 5.1 s in all, about 35 ms each and 170 ms at worst, so expect some 3 s for
 the 97. 8 MiB of cache
 would save 13 of the 97, and 32 KiB blocks would cost 50 more.
+The runtime did each DMA inside `osPiStartDma`, on the game thread that
+asked, so all game threads stood still while the card was read ("Measured on
+the Old 3DS", below). Neither upstream nor Tooie3D has a solution (both
+checked in December 2026). `patches/N64ModernRuntime-3ds/0003-*` gives the DMAs
+a host thread, which posts the message when the data is in RDRAM. DMAs for one
+message queue stay in order; among different queues the shortest goes first,
+checked every 16 KiB, so MusyX's samples do not wait for a whole file. A DMA
+of up to 16 KiB that is in the cache is still copied at once.
+`patches/rt64-3ds/0002-*` lets the stream say whether it is, and puts the
+thread on the core that does not run the game. The game's side of it is in
+RECOMP_DESIGN section 6, "Cartridge reads".
 `rom_find.cpp` first looks for the ROM under other
 names and byte orders and, by hash, moves or converts it into place.
 
@@ -147,11 +158,11 @@ runtime of about 17,000. Roughly:
   0019, 0020, 0032-0035, 0037, 0038.
 
 **Decided by the project owner:** the series is used as it is, straight from
-the submodule. No fork, and the PC builds keep the stock runtime. We add two
+the submodule. No fork, and the PC builds keep the stock runtime. We add three
 patches on top (`patches/N64ModernRuntime-3ds/`): the series let a display
 list's two completion events reach the game in the wrong order, which stops
-this game (RECOMP_DESIGN section 7), and preempted threads inside
-`__osDisableInt` (above).
+this game (RECOMP_DESIGN section 7), preempted threads inside
+`__osDisableInt`, and read the ROM on the game's threads (both above).
 
 Tooie3D applies it with `git am` inside the submodule's checkout. We do not
 touch submodules, so the build exports the pinned commit into
@@ -309,6 +320,13 @@ without input: four movies, the last one cut short, and the room overlay):
   time, so the MusyX thread stands still too, for up to 136 ms, with about
   50 ms of sound queued. On the N64 a cartridge DMA runs beside the CPU.
   Loading a scene has the same problem (13 underruns a second).
+- **Another part was our own report.** Two seconds just before a movie had 8
+  and 10 underruns without any ROM read. In both the game creates threads 4 and
+  5 again, and for each new thread `status_3ds.cpp` opened, wrote and closed
+  `status.txt` on the game's thread: 0.19 to 0.26 s by the file's own times.
+  All nine seconds with such a thread miss that kind of time, and seven of them
+  have underruns (4 to 10). These lines are now written by the reporting
+  thread.
 - **Movies are now limited by core 1**: 10.8 frames a second instead of 15.
   The main thread, which decodes the MPEG, takes 66% of it, thread 3 10%, and
   9% is idle; waiting for the card takes 100 to 140 ms of most seconds.

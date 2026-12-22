@@ -1,0 +1,203 @@
+Do the game's DMAs from a streamed ROM on a thread of their own.
+
+osPiStartDma read the ROM before it returned. With RomStream that is a read
+from storage, 35 ms on average and up to 136 on an Old 3DS's SD card, and
+because game threads run one at a time every one of them stood still
+meanwhile. Resident Evil 2 mixes its sound in such a thread and queues some
+50 ms of it.
+
+Now a host thread reads, and the message is posted when the data is in RDRAM,
+as on the console. DMAs for one message queue stay in order. Among different
+queues the shortest goes first, checked every 16 KiB. DMAs of up to 16 KiB
+that the stream can serve without waiting (the new RomStream::read_cached) are
+still done at once. Nothing changes when the ROM is held in memory.
+--- a/librecomp/include/librecomp/game.hpp
++++ b/librecomp/include/librecomp/game.hpp
+@@ -99,9 +99,15 @@
+     // (a host with little memory): set before start. `open` opens the stored
+     // ROM and gives its size, `read` copies bytes out of it. Unset (the
+     // default), the ROM is loaded into memory whole.
++    //
++    // The game's ROM DMAs call `read` on a thread of their own, so it may wait
++    // for the storage. `read_cached` (optional) copies the bytes and returns
++    // true if that takes no waiting, and otherwise returns false at once: small
++    // DMAs it can serve skip the thread.
+     struct RomStream {
+         bool (*open)(const std::filesystem::path& path, uint64_t* size);
+         void (*read)(uint64_t offset, uint8_t* dst, size_t size);
++        bool (*read_cached)(uint64_t offset, uint8_t* dst, size_t size) = nullptr;
+     };
+     void set_rom_stream(const RomStream* stream);
+     const RomStream* get_rom_stream();
+--- a/librecomp/src/pi.cpp
++++ b/librecomp/src/pi.cpp
+@@ -289,7 +289,120 @@
+     }
+ }
+ 
++// The game's DMAs from a streamed ROM. On the console a cartridge DMA runs
++// beside the CPU: the thread that asked waits for its message and the others
++// go on. Reading the storage inside osPiStartDma instead stopped every game
++// thread, since only one runs at a time, and the sound with them.
++struct RomDma {
++    PTR(OSMesgQueue) mq;
++    gpr rdram_address;
++    uint32_t physical_addr;
++    uint32_t size;      // still to be read
++};
++static struct {
++    std::mutex mutex;
++    std::vector<RomDma> pending; // oldest first
++    moodycamel::LightweightSemaphore work;
++    ultramodern::HostThread thread;
++    std::atomic_bool stop{ false };
++} rom_dma;
++
++// Long DMAs are read in pieces of this size, between which a shorter one gets
++// its turn. A multiple of 8, as RDRAM addresses must be.
++constexpr uint32_t rom_dma_piece = 0x4000;
++
++// The first DMA in the list for a message queue (mutex held).
++static std::vector<RomDma>::iterator first_rom_dma(PTR(OSMesgQueue) mq) {
++    return std::find_if(rom_dma.pending.begin(), rom_dma.pending.end(), [mq](const RomDma& d) { return d.mq == mq; });
++}
++
++static void rom_dma_thread_func(RDRAM_ARG1) {
++    ultramodern::set_native_thread_name("ROM DMA Thread");
++    while (true) {
++        rom_dma.work.wait();
++        while (true) {
++            if (rom_dma.stop) {
++                return;
++            }
++            RomDma piece;
++            {
++                std::lock_guard lock{ rom_dma.mutex };
++                // DMAs for the same queue complete in the order they were
++                // started; among different ones the shortest goes first, so
++                // that a few samples do not wait for a whole file.
++                const RomDma* next = nullptr;
++                for (const RomDma& d : rom_dma.pending) {
++                    if (&*first_rom_dma(d.mq) == &d && (next == nullptr || d.size < next->size)) {
++                        next = &d;
++                    }
++                }
++                if (next == nullptr) {
++                    break;
++                }
++                piece = *next;
++            }
++            piece.size = std::min(piece.size, rom_dma_piece);
++            recomp::do_rom_read(rdram, piece.rdram_address, piece.physical_addr, piece.size);
++
++            std::lock_guard lock{ rom_dma.mutex };
++            auto it = first_rom_dma(piece.mq);
++            it->rdram_address += piece.size;
++            it->physical_addr += piece.size;
++            it->size -= piece.size;
++            if (it->size == 0) {
++                rom_dma.pending.erase(it);
++                ultramodern::enqueue_external_message_src(piece.mq, 0, false, ultramodern::EventMessageSource::Pi);
++            }
++        }
++    }
++}
++
++// Whether the DMA was done at once: a small one that needs no waiting for the
++// storage and is not behind another one for the same queue. Runs on a game
++// thread, of which only one runs at a time.
++static bool rom_dma_now(RDRAM_ARG const RomDma& dma) {
++    static uint8_t buf[rom_dma_piece];
++    if (dma.size > sizeof(buf) || rom_stream->read_cached == nullptr) {
++        return false;
++    }
++    {
++        std::lock_guard lock{ rom_dma.mutex };
++        if (first_rom_dma(dma.mq) != rom_dma.pending.end()) {
++            return false;
++        }
++    }
++    if (!rom_stream->read_cached(dma.physical_addr - recomp::rom_base, buf, dma.size)) {
++        return false;
++    }
++    for (uint32_t i = 0; i < dma.size; i++) {
++        MEM_B(i, dma.rdram_address) = buf[i];
++    }
++    return true;
++}
++
++// Starts a DMA from the ROM. The message follows when the data is in RDRAM.
++static void start_rom_dma(RDRAM_ARG const RomDma& dma) {
++    assert((dma.physical_addr & 0x1) == 0 && "Only PI DMA from aligned ROM addresses is currently supported");
++    assert((dma.rdram_address & 0x7) == 0 && "Only PI DMA to aligned RDRAM addresses is currently supported");
++    if (!rom_stream_open) {
++        recomp::do_rom_read(rdram, dma.rdram_address, dma.physical_addr, dma.size);
++    }
++    else if (!rom_dma_now(PASS_RDRAM dma)) {
++        {
++            std::lock_guard lock{ rom_dma.mutex };
++            rom_dma.pending.push_back(dma);
++        }
++        rom_dma.work.signal();
++        return;
++    }
++    ultramodern::enqueue_external_message_src(dma.mq, 0, false, ultramodern::EventMessageSource::Pi);
++}
++
+ void ultramodern::init_saving(RDRAM_ARG1) {
++    if (rom_stream_open) {
++        rom_dma.thread = ultramodern::HostThread{ultramodern::HostThreadKind::RomDma, [=]() { rom_dma_thread_func(PASS_RDRAM1); }};
++    }
++
+     set_save_file_path(u8"", recomp::current_game_id());
+ 
+     save_context.save_buffer.resize(get_save_size(recomp::get_save_type()));
+@@ -310,21 +423,22 @@
+ }
+ 
+ void ultramodern::join_saving_thread() {
++    if (rom_dma.thread.joinable()) {
++        rom_dma.stop = true;
++        rom_dma.work.signal();
++        rom_dma.thread.join();
++    }
+     if (save_context.saving_thread.joinable()) {
+         save_context.saving_thread.join();
+     }
+ }
+ 
+ void do_dma(RDRAM_ARG PTR(OSMesgQueue) mq, gpr rdram_address, uint32_t physical_addr, uint32_t size, uint32_t direction) {
+-    // TODO asynchronous transfer
+     // TODO implement unaligned DMA correctly
+     if (direction == 0) {
+         if (physical_addr >= recomp::rom_base) {
+-            // read cart rom
+-            recomp::do_rom_read(rdram, rdram_address, physical_addr, size);
+-
+-            // Send a message to the mq to indicate that the transfer completed
+-            ultramodern::enqueue_external_message_src(mq, 0, false, ultramodern::EventMessageSource::Pi);
++            // read cart rom, and send a message to the mq when the transfer has completed
++            start_rom_dma(PASS_RDRAM { mq, rdram_address, physical_addr, size });
+         } else if (physical_addr >= recomp::sram_base) {
+             if (!recomp::sram_allowed()) {
+                 ultramodern::error_handling::message_box("Attempted to use SRAM saving with other save type");
+--- a/ultramodern/include/ultramodern/host_thread.hpp
++++ b/ultramodern/include/ultramodern/host_thread.hpp
+@@ -27,6 +27,7 @@
+         Timer,
+         Cleaner,    // joins finished game threads
+         Saving,
++        RomDma,     // the game's DMAs from a streamed ROM: waits for the storage, copies into RDRAM
+     };
+ 
+     struct HostThreadSpec {
+--- a/ultramodern/src/host_thread.cpp
++++ b/ultramodern/src/host_thread.cpp
+@@ -23,6 +23,7 @@
+         case HostThreadKind::Game:    return { 128 * 1024, 0x30, 0 };
+         case HostThreadKind::Gfx:     return { 256 * 1024, 0x2C, 2 };
+         case HostThreadKind::SpTask:  return { 64 * 1024,  0x24, 2 };
++        case HostThreadKind::RomDma:  return { 32 * 1024,  0x23, 2 };
+         case HostThreadKind::Vi:
+         case HostThreadKind::Timer:   return { 32 * 1024,  0x28, 0 };
+         case HostThreadKind::Cleaner:

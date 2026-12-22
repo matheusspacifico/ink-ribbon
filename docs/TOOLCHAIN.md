@@ -147,6 +147,12 @@ task, and with the second number every audio task, take that much longer,
 to see on the PC what a host as slow as the Old 3DS does to the game. The
 final report prints how long each microcode took.
 
+`RE2_ROM_DELAY=<ms>[:<worst ms>]` with `--stream` makes the game wait that long
+whenever the 3DS's cache would have had to read the SD card, and the second
+number every eighth time; `35:130` is what the Old 3DS XL takes. The report
+counts reads and waits per game thread, and the headless build says how often
+its audio output ran dry (with `--verbose` also when).
+
 `RE2_RSP_CHECK=1` compares the native versions of the RSP tasks with the
 recompiled microcode, byte for byte, before each task runs
 (RECOMP_DESIGN section 5). Run it after any change to
@@ -196,7 +202,7 @@ All in `sdmc:/3ds/ink-ribbon/`:
 | `ink-ribbon.3dsx` | only if started from the card instead of with `3dslink` |
 | `re2.n64.us.1.1.z64` | the ROM. Any file name works the first time: it is found by its hash and renamed. The whole file is hashed at every start |
 | `log.txt`, `log.prev.txt` | the log of this run and of the one before. rt64-3ds kept it open for the whole run, and after the first long run it was not on the card; `patches/rt64-3ds/0001-*` closes it every 2 seconds and at exit, which fixed it |
-| `status.txt` | what the game is doing (retraces, tasks, audio level, running function, what each thread waits on, average and longest time of each RSP microcode), from `platform/3ds/status_3ds.cpp`; also on the touch screen. Independent of `log.txt` and closed after every line, so it survives a freeze |
+| `status.txt` | what the game is doing (retraces, tasks, audio level, running function, what each thread waits on, average and longest time of each RSP microcode), from `platform/3ds/status_3ds.cpp`; also on the touch screen. Independent of `log.txt` and closed after every line, so it survives a freeze. Lines about something the game did are written up to a second later, by the reporting thread |
 | `settings.ini` | written by the touch-screen menu |
 | `RECOMPRSP.TXT` | if a file of this name exists, movies, pictures and sound use the recompiled microcode instead of the native versions: about 120 ms per task, and up to 280 for sound |
 | `NULLGFX.TXT` | if a file of this name exists, display lists are accepted and not drawn. For telling a CPU problem from a renderer problem |

@@ -61,6 +61,10 @@ ignored = [
     # keeps the audio interrupt's registration for itself and sends that
     # event at the rate the console would; the rest goes to the runtime.
     "re2_osSetEventMesg",
+    # The game's blocking cartridge read. The host version
+    # (src/game/rom_read.cpp) waits on a queue of its own, not on one shared
+    # with the other readers and MusyX.
+    "re2_rom_read_blocking",
     # The idle thread's endless loop; the host version sleeps until an event
     # arrives instead of spinning (src/game/os.cpp).
     "idle_loop",

@@ -76,6 +76,8 @@ void re2::set_trace_thread(int id) {
     }
 }
 
+int re2::trace_thread() { return tls_thread; }
+
 // Asks every game thread, one at a time, to print where it is. A thread
 // that is blocked shows the runtime call it is blocked in and the
 // recompiled functions that led there.

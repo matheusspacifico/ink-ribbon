@@ -435,6 +435,31 @@ from the consumer's side, whatever the consumer is: SDL's queue in the
 windowed build, a clock in the headless one, the 3DS's audio channel
 later.
 
+**Cartridge reads.** Everything that loads a file calls `rom_read`, which
+calls a blocking read (`0x80088764`); MusyX reads its samples with lists of
+DMAs. Completions of both go through one queue and one relay thread, which
+cannot tell them apart (ROM_NOTES, "Cartridge reads"). That was harmless as
+long as the runtime finished a DMA before `osPiStartDma` returned. With reads
+that take tens of milliseconds in the background, a completed file read would
+make MusyX's list advance or end one DMA early, and of two waiting readers the
+one with the higher priority would get the other's message. So the blocking read
+is ours (`re2_rom_read_blocking`, `src/game/rom_read.cpp`), in all builds: each
+read waits on a message queue of its own, and the relay only sees MusyX's
+lists. Those queues are in the runtime's heap and outlive the thread: the game
+re-creates threads 4 and 5, and the message for a read that one of them had
+started still arrives afterwards.
+
+The remaining direct reads do not matter: the runtime's copy of the first
+1 MiB and the boot hook happen once, before any other thread exists. The
+overlay hook reads nothing. With `RE2_ROM_DELAY=35:130`
+(TOOLCHAIN, "Desktop build") on the preempting PC build, before and after:
+
+| | Before | After |
+| --- | --- | --- |
+| 110 s without input: audio ran dry | 25 times, 1.2 s | 0 |
+| MusyX tasks in it (3297 without the delay) | 3233 | 3283 |
+| New game, 95 s: audio ran dry | 35 times, 1.2 s | at most once, 1 ms |
+
 Two more replacements are not libultra at all: `idle_loop` (the idle
 thread's endless loop) becomes ultramodern's `pause_self`, and the `break`
 after `boot_main` in the entry code becomes a return.

@@ -117,6 +117,7 @@ add_executable(ink-ribbon-headless
     src/game/musyx_native.cpp
     src/game/os.cpp
     src/game/overlays.cpp
+    src/game/rom_read.cpp
     src/game/rsp.cpp
     src/game/rsp_check.cpp
     src/game/rsp_native.cpp
@@ -145,6 +146,7 @@ if(RE2_WINDOWED)
     src/game/musyx_native.cpp
         src/game/os.cpp
         src/game/overlays.cpp
+        src/game/rom_read.cpp
         src/game/rsp.cpp
         src/game/rsp_check.cpp
         src/game/rsp_native.cpp

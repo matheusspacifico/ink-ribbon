@@ -66,6 +66,10 @@ uint32_t audio_rate = 22050;
 double audio_frames_waiting = 0.0;
 uint32_t audio_last_ms = 0;
 std::atomic<uint64_t> audio_buffers{ 0 };
+// How often and for how long that device ran out of audio, once it had some.
+uint32_t audio_underruns = 0;
+double audio_dry_ms = 0.0;
+bool audio_dry = false;
 // The loudest sample so far, and when the first one that is not 0 came.
 std::atomic<int> audio_peak{ 0 };
 std::atomic<uint32_t> audio_first_sound_ms{ 0 };
@@ -74,6 +78,16 @@ void audio_consume() { // audio_mutex held
     uint32_t now = re2::now_ms();
     audio_frames_waiting -= (now - audio_last_ms) * (audio_rate / 1000.0);
     if (audio_frames_waiting < 0.0) {
+        if (audio_buffers != 0) {
+            audio_dry_ms -= audio_frames_waiting / (audio_rate / 1000.0);
+            if (!audio_dry) {
+                audio_underruns++;
+                if (re2::verbose) {
+                    printf("[%" PRIu32 " ms] [audio] ran dry\n", now);
+                }
+            }
+            audio_dry = true;
+        }
         audio_frames_waiting = 0.0;
     }
     audio_last_ms = now;
@@ -93,6 +107,7 @@ void queue_samples(int16_t* samples, size_t sample_count) {
     std::lock_guard lock{ audio_mutex };
     audio_consume();
     audio_frames_waiting += sample_count / 2;
+    audio_dry = false;
 }
 size_t get_frames_remaining() {
     std::lock_guard lock{ audio_mutex };
@@ -108,6 +123,8 @@ void set_frequency(uint32_t freq) {
 void audio_report() {
     printf("[audio] %" PRIu64 " buffers queued by the game, peak %d, first sound at %" PRIu32 " ms\n",
            audio_buffers.load(), audio_peak.load(), audio_first_sound_ms.load());
+    std::lock_guard lock{ audio_mutex };
+    printf("[audio] ran dry %" PRIu32 " times, %.0f ms in all\n", audio_underruns, audio_dry_ms);
 }
 
 void poll_input() {}

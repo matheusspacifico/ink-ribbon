@@ -1,0 +1,52 @@
+Serve the runtime's ROM DMA thread.
+
+For patches/N64ModernRuntime-3ds/0003: the stream can say whether a read needs
+the card, and the thread that waits for the card runs on the core that does
+not run the game.
+--- a/src/platform/recomp3ds_run.cpp
++++ b/src/platform/recomp3ds_run.cpp
+@@ -175,6 +175,9 @@
+         case K::Game:    return { 128 * 1024, 0x30, g_game_core };
+         case K::Gfx:     return { 256 * 1024, 0x2C, g_gfx_core };
+         case K::SpTask:  return { 64 * 1024, 0x24, g_sp_core };
++        // Mostly waiting for the card, and what waits for it is late: above
++        // the audio task and the renderer, away from the game's core.
++        case K::RomDma:  return { 32 * 1024, 0x23, g_sp_core };
+         case K::Vi:
+         case K::Timer:   return { 32 * 1024, 0x28, g_game_core };
+         default:         return { 32 * 1024, 0x30, g_game_core };
+--- a/src/platform/rom_stream.cpp
++++ b/src/platform/rom_stream.cpp
+@@ -188,7 +188,31 @@
+     LightLock_Unlock(&g_lock);
+ }
+ 
+-const recomp::RomStream g_stream = { stream_open, stream_read };
++// The bytes if every block they are in is in the cache; false, without
++// waiting for a card read, if one is not.
++bool stream_read_cached(uint64_t offset, uint8_t* dst, size_t size) {
++    if (offset + size > g_size) return false;
++    bool all = true;
++    LightLock_Lock(&g_lock);
++    for (uint64_t at = offset; all && at < offset + size; at = (at / kBlockBytes + 1) * kBlockBytes) {
++        const Block* b = find_block((uint32_t)(at / kBlockBytes));
++        all = b != nullptr && !b->loading;
++    }
++    while (all && size > 0) {
++        Block* b = find_block((uint32_t)(offset / kBlockBytes));
++        const uint32_t in_block = (uint32_t)(offset % kBlockBytes);
++        const size_t n = size < kBlockBytes - in_block ? size : kBlockBytes - in_block;
++        b->last_use = ++g_clock;
++        memcpy(dst, b->data + in_block, n);
++        dst += n;
++        offset += n;
++        size -= n;
++    }
++    LightLock_Unlock(&g_lock);
++    return all;
++}
++
++const recomp::RomStream g_stream = { stream_open, stream_read, stream_read_cached };
+ 
+ }   // namespace
+ 

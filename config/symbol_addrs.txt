@@ -197,6 +197,8 @@ overlay_inflate = 0x8004CBF4; // type:func
 overlay_load_and_call = 0x8004CC5C; // type:func
 overlay_load_task = 0x8004CCA8; // type:func
 overlay_load_and_register = 0x8004CD08; // type:func
+// Replaced on the host (src/game/rom_read.cpp).
+re2_rom_read_blocking = 0x80088764; // type:func
 rom_read = 0x800888EC; // type:func
 audio_build_rsp_task = 0x800A2E40; // type:func
 overlay_descriptors = 0x8010B2E0;

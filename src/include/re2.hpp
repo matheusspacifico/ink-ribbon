@@ -77,6 +77,8 @@ namespace re2 {
     void print_thread_stacks();
     // Tags the calling host thread's trace entries with a game thread id.
     void set_trace_thread(int id);
+    // That id, or -1 on a host thread.
+    int trace_thread();
 }
 
 #endif
