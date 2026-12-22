@@ -44,7 +44,10 @@ void write_line(const char* text) {
 
 long log_size() {
     struct stat st;
-    return stat(LOG_PATH, &st) == 0 ? (long)st.st_size : -1;
+    LightLock_Lock(&file_lock);
+    long size = stat(LOG_PATH, &st) == 0 ? (long)st.st_size : -1;
+    LightLock_Unlock(&file_lock);
+    return size;
 }
 
 // Each game thread as id:queue. The queue is the message queue (or the run
@@ -158,6 +161,17 @@ void status::start() {
     // Above every game and runtime thread, so that it still reports when one
     // of them spins; it sleeps nearly all the time.
     threadCreate(reporter, nullptr, 16 * 1024, 0x26, 0, true);
+}
+
+// Linker wrap (CMakeLists.txt): libctru's __appExit unmounts the SD card, and
+// every way out of the program goes through it (rt64-3ds's finish_exit calls
+// it without exit(), so atexit would not do). The reporter thread is still
+// running then; caught inside fclose, it crashed the console on the way out.
+// The lock is kept, so that nothing here touches a file any more.
+extern "C" void __real___appExit(void);
+extern "C" void __wrap___appExit(void) {
+    LightLock_Lock(&file_lock);
+    __real___appExit();
 }
 
 void status::note(const char* fmt, ...) {

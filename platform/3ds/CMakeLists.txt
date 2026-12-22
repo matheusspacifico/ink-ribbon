@@ -76,6 +76,8 @@ target_link_libraries(ink-ribbon PRIVATE
 target_link_options(ink-ribbon PRIVATE
     "-Wl,-Map,${CMAKE_CURRENT_BINARY_DIR}/ink-ribbon.map"
     # main_3ds.cpp sees every audio buffer and rate change the game makes.
-    "-Wl,--wrap=osAiSetNextBuffer_recomp" "-Wl,--wrap=osAiSetFrequency_recomp")
+    "-Wl,--wrap=osAiSetNextBuffer_recomp" "-Wl,--wrap=osAiSetFrequency_recomp"
+    # status_3ds.cpp stops writing before the SD card is unmounted.
+    "-Wl,--wrap=__appExit")
 
 add_3dsx(ink-ribbon TITLE "ink-ribbon" DESCRIPTION "Static recompilation for the 3DS")
