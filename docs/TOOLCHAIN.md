@@ -282,7 +282,8 @@ installed. It needs a checkout of rt64-3ds for the patches that make
 - **Log file:** anything using `platform/3ds/log.c` writes
   `sdmc:/3ds/ink-ribbon/log.txt` and keeps the previous run as
   `log.prev.txt`. `tools/console.py fetch` copies the logs into `logs/`
-  (git-ignored). Lines are flushed one by one, so do not log from per-frame code.
+  (git-ignored). Lines are flushed one by one, so do not log from
+  per-frame code.
 - **Crash dumps:** enable Luma3DS exception handlers (hold Select on boot);
   dumps land in `sdmc:/luma/dumps/arm11/` and can be decoded against the ELF.
 - **Emulator (fast iteration only):** Azahar, installed on the Windows side.

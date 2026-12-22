@@ -261,8 +261,23 @@ same console and renderer, build `a0e3945`):
   frames take 88 ms instead of 67. The main thread decodes MPEG for some 50
   ms without entering the runtime, and preemption is off, so neither the
   audio thread nor the scheduler, which steps the movie, can run meanwhile.
-  To try, with a build that has the `__osDisableInt` patch: `audio_mode=2`
-  and `dbg_preempt_audio_ms=1000` in `settings.ini`.
+  Tried with build `1e1c99e`, below.
+
+With preemption on (`audio_mode=2`, `dbg_preempt_audio_ms=1000`; same console
+and renderer, build `1e1c99e`, 384 s of the title loop, which plays the intro
+three times; `4c419c8` ran 205 s with the same results):
+
+- There is sound, crackling during the intro. `73b307a`, without the
+  `__osDisableInt` patch, was silent with these settings.
+- The game created threads 4 and 5 again ten times and the number of host
+  threads stayed at 28 of 32. Without the fix it would have needed 38.
+- HOME and X return to the Homebrew Launcher without a crash (seen with
+  `4c419c8`).
+- In the part of the intro without sound the audio output now hardly ever
+  runs dry. The main thread takes 65 to 90% of core 1 there.
+- With sound, MusyX takes 104 to 178 ms per task and gets 5 to 8 runs a
+  second instead of 30; the movie shows 4 to 7 frames a second instead of 15.
+  Outside the movies it takes 3 to 17 ms and keeps its 30 runs.
 
 ## What is known about the game
 
