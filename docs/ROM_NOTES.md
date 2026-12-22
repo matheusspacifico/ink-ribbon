@@ -762,8 +762,10 @@ overlay 2 is loaded again and a second movie starts. MusyX runs once per
 retrace pair throughout (about 30 tasks per second). The loop goes on by
 itself: on its third pass, between the second and the third movie, overlay
 table entry 39 is mapped (the overlay of the first room, below slot C) for
-some 25 s, on the PC and on the console. Probably a demo of the game
-**(verify)**.
+some 25 s, on the PC and on the console. Between the first title screen and the
+second movie the game plays a demo of itself: seen on the console, Leon walks
+and moves statues with no input. The later stretch with entry 39 is probably
+another one **(verify)**.
 
 The video data itself: several large files in the file table begin with
 `00 00 01 B3`, the MPEG-1/2 sequence header start code, followed by size

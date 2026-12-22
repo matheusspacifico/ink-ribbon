@@ -368,6 +368,32 @@ renderer):
 - Movies are as slow as before: the main thread still waits for its own data
   and still needs most of core 1 to decode it.
 
+**The first run with the real renderer** (build `1525963`, same settings, 207 s
+with Down and Up pressed once on the title). S2DEX2's pictures are not drawn
+yet, so the background is black:
+
+| | Title | Demo, with 3D models |
+| --- | --- | --- |
+| Draws, vertices per frame | 23, 138 | 25 to 27, up to 1848 |
+| Reading the lists | 0.3 to 0.4 ms | up to 2.7 ms |
+| Replay for the GPU | 0.5 ms | up to 1.2 ms |
+| GPU | 7.5 ms | 7.3 to 7.8 ms |
+| Frames a second | 60 | 30, the game's own rate |
+
+- A screenshot of the title taken on the console is the PC's reference picture:
+  no channel differs by more than 26 of 255, and 333 of 96000 pixels by more
+  than 8. By eye (project owner) it is steady, reacts to the buttons at once,
+  and Leon walks about in the demo.
+- MusyX keeps its 30 runs a second and by ear nothing crackles. The audio ran
+  dry 9 times in the first two seconds and 4 times when the second movie
+  started, against 3 in all before. Nobody heard it; look at it again if that
+  number grows.
+- Core 0 has room to spare, so there is no reason yet to swap the cores
+  (`two_cores_game_on_core0`). Rooms with everything drawn will tell.
+- Left once the renderer is up: 8668 KiB of linear heap, and 3.6 MiB of VRAM on
+  the title. No textures were refused.
+- During movies the screen keeps the last frame: they send no display lists.
+
 ## What is known about the game
 
 - Header: `NREE`, Rev 1, entry point `0x80000480`, 64 MiB cartridge.

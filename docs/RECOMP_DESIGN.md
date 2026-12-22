@@ -545,5 +545,6 @@ decision, see ARCHITECTURE.md, "Preemption".
    opening screens, the intro movie and the title screen.
 4. The 3DS (`tools/build_3ds.sh`, `platform/3ds/`): the same game code and
    hooks on the patched runtime with rt64-3ds's platform layer and
-   renderer. Links; first with the null renderer (`NULLGFX.TXT`), to prove
-   the CPU side, the ROM stream and the threads on the console.
+   renderer. **Running**: first with the null renderer (`NULLGFX.TXT`), which
+   proved the CPU side, the ROM stream and the threads on the console, now with
+   the real one. It draws everything but S2DEX2's pictures so far.

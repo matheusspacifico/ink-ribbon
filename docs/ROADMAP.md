@@ -100,9 +100,9 @@ yet seen on a real GPU.
       registers (RECOMP_DESIGN section 4) or a native decoder.
 - [ ] rt64-3ds patches for this game (ARCHITECTURE.md, "What differs for this
       game"), each tried on the console:
-  - [ ] gather the four display lists of a frame and follow `G_LOAD_UCODE`:
-        logo and menus on black. Works on the PC (TOOLCHAIN.md, "Display
-        lists on the PC"), not yet run on the console;
+  - [x] gather the four display lists of a frame and follow `G_LOAD_UCODE`:
+        logo, menus and the demo's 3D models on black, steady and with clean
+        sound (build `1525963`);
   - [ ] draw `G_BG_COPY`: the whole title screen;
   - [ ] draw `G_BG_1CYC` with its palette: text screens.
 
