@@ -46,10 +46,24 @@ before designing ours.
   Old 3DS XL: the application region is 65536 KiB, and libctru's default
   startup splits all of it into a 32616 KiB heap and a 32768 KiB linear heap
   (the linear heap is what GPU textures and command buffers need). That
-  split is a libctru default the program can override, and it will have to
-  be chosen deliberately once the size of the recompiled code is known. The
+  split is a libctru default the program can override. The
   ROM is 64 MiB, so **it can never be loaded whole**; cartridge reads must
   be served from a file on SD.
+- Recompiled code size, measured with `tools/measure_arm_size.sh`
+  (devkitARM 16.1, object code and read-only data before linking, KiB):
+
+  | Build | Resident | Overlays | Slot B copies | RSP microcode | Total |
+  | --- | --- | --- | --- | --- | --- |
+  | `-O2` | 2299 | 2025 | 1736 | 79 | 6139 |
+  | `-Os` | 2178 | 1925 | 1653 | 49 | 5805 |
+  | `-O2`, 32-bit registers | 1722 | 1505 | 1290 | 79 | 4596 |
+  | same, with preemption checks | 1777 | 1553 | 1332 | 79 | 4741 |
+
+  The function table adds 42 KiB. So the whole game is about 6 MiB, under
+  a tenth of the 64 MiB a `.3dsx` gets, and code size does not constrain
+  the port. `-Os` saves 5%; keeping N64 registers in 32 bits (rt64-3ds's
+  `RECOMP_GPR32`) saves 25% and is the option that matters, for speed as
+  much as size. "Resident" is boot, main and overlay 3.
 - GPU: PICA200. Vertex shaders (picasso), no fragment shaders; pixel work is
   a fixed chain of 6 TEV combiner stages. N64 combiner modes must be mapped
   onto that. Top screen 400x240.

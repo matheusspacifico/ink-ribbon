@@ -142,6 +142,19 @@ executable write the memory around the address arguments of run number
 frame outside the game. Those files are game data; keep them out of the
 repository.
 
+## Size of the code on the 3DS
+
+```sh
+tools/measure_arm_size.sh                       # -O2 and -Os
+tools/measure_arm_size.sh O2-gpr32 Os-gpr32     # see the script for the names
+```
+
+Compiles `generated/` with devkitARM into `build/arm-size/` and prints the
+size of the resident code, the overlays and the slot B copies. About 30 s
+per configuration the first time, seconds after that if `ccache` is
+installed. It needs a checkout of rt64-3ds for the patches that make
+`recomp.h` compile on a 32-bit target: `lib/rt64-3ds`, or `RT64_3DS=<path>`.
+
 ## Testing
 
 - **Real hardware (authoritative):** Old 3DS XL with Luma3DS. Open the

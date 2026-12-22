@@ -138,6 +138,23 @@ rebuild already proves byte-exact, and the PC has the memory. The
 relocatable form is a Phase 5 option if recompiled code size is a problem
 on the Old 3DS; measure first.
 
+Measured for ARM (`tools/measure_arm_size.sh`, table in ARCHITECTURE.md):
+the copies take 1.7 MiB of a 6.0 MiB total at `-O2`, or 1.3 of 4.6 MiB with
+32-bit registers. Against 64 MiB that is not a problem, so **two fixed
+sections stay** on the 3DS as well.
+
+### 64-bit registers
+
+Only 12 functions of the game contain an instruction that is unsafe with
+32-bit registers by rt64-3ds's test (`rt64_3ds_check_gpr32`), found by
+running its pattern over `generated/funcs/`: `0x800106C0` and `0x80010EC0`
+(64-bit division helpers in boot), `bcopy`, and nine fixed-point vector and
+matrix routines in main between `0x80041FE0` and `0x80042824`. Several of
+the nine are only flagged for `daddu x, y, $zero`, a plain register copy;
+the others use `dmult`. `RECOMP_GPR32` therefore needs a handful of native
+replacements, not a rewrite. It is a speed option for after the first boot,
+because a wrong replacement would look like any other porting bug.
+
 ## 5. RSP microcode
 
 - **Never recompiled as CPU code.** The seven blobs are `textbin` in
