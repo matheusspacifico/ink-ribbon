@@ -180,7 +180,9 @@ def fetch_screenshots(ftp: ftplib.FTP, folder: Path) -> None:
     """The pictures SELECT, held for a second, saves on the console. Their
     names have a number and the time, so one we have is not fetched again."""
     try:
-        names = [(n, f) for n, f in ftp.mlsd(f"{CARD_DIR}/screenshots") if n.lower().endswith(".bmp")]
+        # Bare file names only: they become paths here.
+        names = [(n, f) for n, f in ftp.mlsd(f"{CARD_DIR}/screenshots")
+                 if f.get("type") == "file" and re.fullmatch(r"[\w-][\w.-]*\.bmp", n, re.ASCII | re.IGNORECASE)]
     except ftplib.error_perm:
         return      # no screenshot has been taken
     have = {p.name for p in LOGS.glob("*/*.bmp")}
@@ -189,7 +191,8 @@ def fetch_screenshots(ftp: ftplib.FTP, folder: Path) -> None:
             continue
         data = read_card(ftp, f"screenshots/{name}", int(facts["size"]))
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / name).write_bytes(data)
+        with open(folder / name, "xb") as f:    # never replaces a file
+            f.write(data)
         print(f"  screenshot -> {(folder / name).relative_to(ROOT)}")
 
 
