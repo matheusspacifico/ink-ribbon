@@ -114,6 +114,7 @@ add_executable(ink-ribbon-headless
     src/game/audio.cpp
     src/game/boot.cpp
     src/game/movie.cpp
+    src/game/musyx_native.cpp
     src/game/os.cpp
     src/game/overlays.cpp
     src/game/rsp.cpp
@@ -141,6 +142,7 @@ if(RE2_WINDOWED)
         src/game/audio.cpp
     src/game/boot.cpp
     src/game/movie.cpp
+    src/game/musyx_native.cpp
         src/game/os.cpp
         src/game/overlays.cpp
         src/game/rsp.cpp

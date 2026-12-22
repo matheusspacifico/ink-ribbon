@@ -187,8 +187,8 @@ export must have LF line endings: on the reference machine
    runtime's heap above it, which holds one task structure: 8 MiB
    (`RT64_3DS_MEM_SIZE_MB=8`, `RT64_3DS_HEAP_START=0x80400000`).
 6. **Audio.** MusyX, not Nintendo's audio library, so neither the CPU
-   interpreters (`audio_hle`) nor the DSP synthesizer apply; the
-   recompiled microcode runs on the CPU, scalar. The AI event stays paced
+   interpreters (`audio_hle`) nor the DSP synthesizer apply; our native
+   version of its microcode runs on the CPU (RECOMP_DESIGN section 5). The AI event stays paced
    by `src/game/audio.cpp`, with the platform's queue as the consumer and
    `audio_margin_frames = 0`. `audio_async` stays off: it reports tasks
    complete before they have run.

@@ -1,5 +1,5 @@
 // RSP tasks: which go to the renderer, which run recompiled microcode, which
-// have a native version (rsp_native.cpp).
+// have a native version (rsp_native.cpp, musyx_native.cpp).
 // The design and the reasons are in docs/RECOMP_DESIGN.md, section 5.
 //
 // The microcode functions come from generated/rsp/ (tools/recompile_rsp.sh).
@@ -38,7 +38,8 @@ struct Microcode {
     const char* name;
     rsp_native::Func* native = nullptr; // used instead of func when it can
     // Which argument words hold the output's address, the distance between
-    // its parts and their number, for hash_output.
+    // its parts and their number, for hash_output. All 0 for MusyX, which
+    // hashes its blocks itself (rsp_native::musyx_hashes).
     uint8_t out_arg = 0, step_arg = 0, count_arg = 0;
     std::atomic<uint64_t> runs{ 0 };
     // Written by the SP task thread only. The total wraps after 71 minutes
@@ -49,7 +50,7 @@ struct Microcode {
 };
 
 Microcode microcodes[] = {
-    { 0x800B2700, M_AUDTASK, rsp_musyx, "musyx" },
+    { 0x800B2700, M_AUDTASK, rsp_musyx, "musyx", rsp_native::musyx },
     { 0x80031460, M_GFXTASK, rsp_fmv_resize, "resize", rsp_native::resize, 1, 6, 3 },
     { 0x80184060, M_GFXTASK, rsp_fmv_80184060, "fmv_80184060" },
     { 0x80184470, M_GFXTASK, rsp_fmv_decode_frame, "fmv_decode_frame", rsp_native::decode_frame,
@@ -91,6 +92,10 @@ uint64_t dump_run = 0;
 // its input shows up as a wrong picture.
 int movie_delay_ms = 0;
 int audio_delay_ms = 0;
+
+// Diagnostic: RE2_MUSYX_HASHES=1 logs the hashes of every MusyX task instead
+// of one in 64, to look up the ones in a console's log.
+bool all_musyx_hashes = false;
 
 void dump_range(uint8_t* rdram, const char* task, const char* what, uint32_t addr, uint32_t size) {
     char path[512];
@@ -137,6 +142,14 @@ uint32_t hash_output(uint8_t* rdram, const Microcode& m, const uint32_t* args) {
     return hash;
 }
 
+void log_musyx_hashes(uint64_t run, const rsp_native::MusyxHashes& hashes) {
+    for (uint32_t i = 0; i < hashes.blocks; i++) {
+        const auto& block = hashes.block[i];
+        printf("[rsp] musyx run %" PRIu64 " block %" PRIu32 ": %" PRIu32 " voices, input %08" PRIX32
+               ", output %08" PRIX32 "\n", run, i, block.voices, block.input, block.output);
+    }
+}
+
 // What the SP task thread calls for every task we recognise. On entry
 // librecomp has copied the task header to DMEM 0xFC0 and 0xF80 bytes from
 // task.ucode_data to DMEM 0.
@@ -176,6 +189,13 @@ RspExitReason run_microcode(uint8_t* rdram, uint32_t ucode_addr) {
         re2::rsp_check(rdram, ucode_addr, { current->name, current->func, current->native, loaded });
     }
 
+    // One MusyX task in 64 is one every two seconds.
+    static rsp_native::MusyxHashes hashes;
+    bool is_musyx = current->native == rsp_native::musyx;
+    bool hash_musyx = is_musyx && (log || all_musyx_hashes || (re2::verbose && n % 64 == 0));
+    hashes.blocks = 0;
+    rsp_native::musyx_hashes = hash_musyx ? &hashes : nullptr;
+
     running.store(current);
     uint32_t start = re2::timer_start();
     if (int delay = current->type == M_AUDTASK ? audio_delay_ms : movie_delay_ms) {
@@ -200,7 +220,11 @@ RspExitReason run_microcode(uint8_t* rdram, uint32_t ucode_addr) {
         current->max_us = us;
     }
     ++current->finished;
-    if (log && current->native != nullptr) {
+    if (hash_musyx) {
+        log_musyx_hashes(n, hashes);
+        fflush(stdout);
+    }
+    if (log && current->native != nullptr && !is_musyx) {
         printf("[rsp] %s run %" PRIu64 " output hash %08" PRIX32 "\n", current->name, n,
                hash_output(rdram, *current, args));
         fflush(stdout);
@@ -229,6 +253,7 @@ RspUcodeFunc* re2::get_rsp_microcode(const OSTask* task) {
         if (const char* env = getenv("RE2_RSP_DELAY")) {
             sscanf(env, "%d:%d", &movie_delay_ms, &audio_delay_ms);
         }
+        all_musyx_hashes = getenv("RE2_MUSYX_HASHES") != nullptr;
     }
     current = find_microcode(task->t.ucode);
     if (current == nullptr) {

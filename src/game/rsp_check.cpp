@@ -4,7 +4,9 @@
 // For every task that has a native version (rsp_native.cpp):
 //   native  the microcode against the native version, on the game's data
 //   made up the same on data chosen to reach what the game's does not: noise
-//           for a picture, and for the resize task other dither thresholds
+//           for a picture, and for the resize task other dither thresholds;
+//           for MusyX, whose data is full of addresses and counts, noise for
+//           the samples and new values for the numbers that may vary freely
 // For every task, MusyX included:
 //   stale   the microcode against itself, with noise in the DMEM that was
 //           not loaded for this task. A difference means that the task
@@ -78,10 +80,90 @@ bool compare(const char* name, const char* what, const uint8_t* expected, const 
     return true;
 }
 
+uint32_t get_word(const uint8_t* memory, uint32_t addr) {
+    uint32_t v;
+    memcpy(&v, memory + (addr & 0xFFFFFC), 4);
+    return v;
+}
+void set_word(uint8_t* memory, uint32_t addr, uint32_t v) { memcpy(memory + (addr & 0xFFFFFC), &v, 4); }
+uint32_t get_half(const uint8_t* memory, uint32_t addr) {
+    return (get_word(memory, addr) >> ((addr & 2) != 0 ? 0 : 16)) & 0xFFFF;
+}
+void set_noise(uint8_t* memory, uint32_t addr, uint32_t size) {
+    for (uint32_t i = 0; i < size; i += 4) {
+        set_word(memory, addr + i, noise());
+    }
+}
+
+// Changes a MusyX task in `memory` into another valid one. The layout of its
+// data is in docs/ROM_NOTES.md, "Audio". What has to fit together stays as it
+// is: addresses, sizes, counts and the positions where a voice ends or loops.
+void make_up_musyx(uint8_t* memory, uint32_t data, uint32_t blocks) {
+    for (uint32_t i = 0; i < blocks; i++, data += 0xA10) {
+        set_word(memory, data + 4, noise() & noise()); // voices that stopped
+        uint32_t state = get_word(memory, data + 8);
+        set_noise(memory, state, 0x100 + 0x198);
+        if (uint32_t echo = get_word(memory, data + 0xC)) {
+            uint32_t length = get_word(memory, echo + 4), taps = get_half(memory, echo + 8);
+            set_noise(memory, get_word(memory, echo), length * 2);
+            set_word(memory, echo + 8, taps << 16 | (noise() & 0xFFFF));
+            for (uint32_t tap = 0; tap < taps; tap++) {
+                // Any delay, or one that reads a few samples past the end of
+                // the delay line, back at its start.
+                uint32_t position = get_half(memory, data + 2) * 192;
+                set_word(memory, echo + 0xC + tap * 4,
+                         (noise() & 3) != 0 ? noise() % (length + 1) : position + 192 - noise() % 16);
+            }
+            set_noise(memory, echo + 0x2C, 0x1C); // gains and filter
+        }
+        uint32_t voice = data + 0x10;
+        if (get_half(memory, voice + 0x2C) == 0) {
+            continue;
+        }
+        for (;; voice += 0x50) {
+            int32_t from = 0;
+            for (uint32_t bus = 0; bus < 4; bus++) {
+                // From one random volume to another, 1 in 4 times constant.
+                // Some start like the bus before, and some are next to 0,
+                // because a native version may treat both separately.
+                uint32_t kind = noise(), range = (kind & 0x300) == 0 ? 14 : 1;
+                from = (kind & 3) == 0 ? from : (int32_t)noise() >> range;
+                int32_t to = (int32_t)noise() >> range;
+                set_word(memory, voice + bus * 4, (uint32_t)from);
+                set_word(memory, voice + 0x10 + bus * 4, (noise() & 3) == 0 ? 0 : (uint32_t)((to - from) / 191));
+            }
+            uint32_t pitch = get_half(memory, voice + 0x22);
+            set_word(memory, voice + 0x20, noise() << 16 | noise() % (pitch + 1));
+            uint32_t counts = get_word(memory, voice + 0x3C), frames = counts >> 24, skip = (counts >> 8) & 0xFF;
+            for (uint32_t segment = 0x24; segment <= 0x30; segment += 12) {
+                bool used = segment == 0x24 ||
+                            (frames != 0 ? ((counts >> 16) & 0xFF) != 0 : get_half(memory, voice + 0x42) != 0);
+                for (uint32_t part = 0; used && part < 2; part++) {
+                    set_noise(memory, get_word(memory, voice + segment + part * 4),
+                              get_half(memory, voice + segment + 8 + part * 2));
+                }
+            }
+            if (frames != 0) {
+                set_noise(memory, get_word(memory, voice + 0x40), 0x100);
+                // Plain samples in the same place: the game has few of them.
+                if ((noise() & 3) == 0) {
+                    skip &= 3;
+                    bool loop = ((counts >> 16) & 0xFF) != 0;
+                    set_word(memory, voice + 0x3C, skip << 8);
+                    set_word(memory, voice + 0x40, (frames * 32 - skip) << 16 | (loop ? 1 : 0));
+                }
+            }
+            if (get_word(memory, voice + 0x44) != 0) {
+                break;
+            }
+        }
+    }
+}
+
 } // namespace
 
 void re2::check_rsp_task(uint8_t* rdram, uint32_t ucode_addr, const RspCheckTask& task) {
-    static std::vector<uint8_t> before(DMA_RANGE), expected(DMA_RANGE), actual(DMA_RANGE), random;
+    static std::vector<uint8_t> before(DMA_RANGE), expected(DMA_RANGE), actual(DMA_RANGE), random, musyx;
     if (random.empty()) {
         random.resize(GAME_MEMORY + 0x10000);
         for (size_t i = 0; i < random.size(); i += 4) {
@@ -112,7 +194,10 @@ void re2::check_rsp_task(uint8_t* rdram, uint32_t ucode_addr, const RspCheckTask
 
     uint8_t changed_dmem[DMEM_SIZE];
     memcpy(changed_dmem, task_dmem, DMEM_SIZE);
-    if (task.native != nullptr) {
+    // MusyX runs 30 times a second: made-up data for one task in 4 keeps the
+    // game close to its normal speed.
+    bool is_musyx = strcmp(task.name, "musyx") == 0;
+    if (task.native != nullptr && (!is_musyx || n % 4 == 0)) {
         // On odd runs of the resize task the picture stays: noise seldom has
         // the similar neighbours that its dither looks for.
         const uint8_t* data = &random[(n * 0x1008) & 0xFFF8];
@@ -120,6 +205,14 @@ void re2::check_rsp_task(uint8_t* rdram, uint32_t ucode_addr, const RspCheckTask
             changed_dmem[0x62 ^ 3] = 0;
             changed_dmem[0x63 ^ 3] = (uint8_t)noise();
             data = (n & 1) != 0 ? before.data() : data;
+        }
+        else if (is_musyx) {
+            musyx.assign(before.begin(), before.begin() + GAME_MEMORY);
+            uint32_t address, blocks;
+            memcpy(&address, &changed_dmem[DMEM_TASK + 0x30], 4);
+            memcpy(&blocks, &changed_dmem[DMEM_TASK + 0x34], 4);
+            make_up_musyx(musyx.data(), address, blocks);
+            data = musyx.data();
         }
         run_recompiled(expected, data, changed_dmem);
         if (run_native(actual, data, changed_dmem)) {

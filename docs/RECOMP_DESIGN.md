@@ -162,14 +162,15 @@ because a wrong replacement would look like any other porting bug.
   `ignored` in the recompiler config (two of the names are ignored by
   N64Recomp itself). `tools/recompile.sh` fails if any of them, or any
   function the recompiler had to guess, appears in the output.
-- **Decided by the project owner:** the three movie/image tasks that the
-  game has been seen to run ("decode video frame", "fill double buffer" and
-  "resize") are rewritten as native C++, because the recompiled microcode
-  needs about 120 ms for each on an Old 3DS (ARCHITECTURE.md, "Measured on
-  the Old 3DS"). MusyX and the other two movie tasks stay recompiled with
-  RSPRecomp. Movies are not skipped. Graphics (F3DEX2.Rej, S2DEX2) is the
-  renderer's job. (Until the first console run the decision was to replace
-  nothing.) See "Native versions" below.
+- **Decided by the project owner:** MusyX and the three movie/image tasks
+  that the game has been seen to run ("decode video frame", "fill double
+  buffer" and "resize") are rewritten as native C++, because the recompiled
+  microcode is far too slow on an Old 3DS (ARCHITECTURE.md, "Measured on the
+  Old 3DS"). The two movie tasks never seen running (`0x80184060`,
+  `0x801847E0`) stay recompiled with RSPRecomp. Movies are not skipped.
+  Graphics (F3DEX2.Rej, S2DEX2) is the renderer's job. (Until the first
+  console run the decision was to replace nothing, and until its sound was
+  measured to leave MusyX recompiled.) See "Native versions" below.
 
 ### Recompiling (`tools/recompile_rsp.sh`)
 
@@ -218,7 +219,7 @@ address:
 | `0x8001F7C0`, `0x8001B740` (type 1) | renderer, unchanged |
 | `0x80184470`, `0x80184970`, `0x80031460` (type 1) | SP task thread, native version |
 | `0x80184060`, `0x801847E0` (type 1) | SP task thread, recompiled microcode |
-| `0x800B2700` (type 2) | SP task thread, recompiled MusyX (stock route) |
+| `0x800B2700` (type 2) | SP task thread, native version (stock route) |
 | anything else | unchanged: stock routing, and `get_rsp_microcode` fails loudly for an unknown non-graphics task |
 
 The interception point is the game's `osSpTaskStartGo` (`0x8000D66C`), the
@@ -275,9 +276,9 @@ include path; the submodule and everything else built from it are
 untouched. Both this and the DMA fix are runtime bugs, not game quirks,
 and could go upstream.
 
-### Native versions (`src/game/rsp_native.cpp`)
+### Native versions (`src/game/rsp_native.cpp`, `src/game/musyx_native.cpp`)
 
-What each task computes is in ROM_NOTES, "FMV". The native versions were
+What each task computes is in ROM_NOTES, "FMV" and "The MusyX task". The native versions were
 written from the microcode, not from mupen64plus-rsp-hle, and write the
 same bytes to RDRAM as it does, side effects included. They keep the
 microcode's interface: arguments from the start of DMEM. If the arguments
@@ -296,17 +297,58 @@ and compare all 16 MiB that a task can address:
 - the same on made-up data, for what the game's data does not reach: noise
   as the picture, and random dither thresholds for "resize", whose dither
   the game has only been seen to switch off;
-- for every task, MusyX included, the microcode against itself with noise in
+  For MusyX, whose data is full of addresses and counts, only samples,
+  predictors, volumes, pitch, delays and gains change, and some voices become
+  plain samples (one task in 4, or the game gets too slow);
+- for every task the microcode against itself with noise in
   the DMEM that was not loaded for it.
 
 The report ends with `[check] ok: 0 differences` or `FAILED`. Result, on both
-runtimes: 0 differences in the intro movie, the attract movie and all resize
-tasks of a 110 s run with no input (522 decodes, 520 fills, 54 resizes, 3293
-MusyX tasks) and in a new game up to the first room.
+runtimes and with preemption: 0 differences and 0 runs declined in the intro
+movie, the attract movie and all resize tasks of a 115 s run with no input
+(522 decodes, 520 fills, 54 resizes, 3443 MusyX tasks) and in a new game of
+135 s, into the first room and with the aim and fire buttons used there (4043
+MusyX tasks). To test the check itself, 20 different mistakes were put into the
+native MusyX one at a time; it found every one. Look at the counts and not only at
+the last line: with six checks running at once the game was too slow to get to
+the attract movie or the room.
 
-The check compares x86 code. For the ARM build each logged run of a native
-task also prints a hash of its output, which must be the same in the
-console's `log.txt` and in a `--verbose` run on the PC.
+The check compares x86 code. ARM code can be run on the PC too: `qemu-arm
+-cpu arm11mpcore` (Ubuntu's `qemu-user-static`) runs a program built with
+devkitARM if it brings its own startup code and Linux system calls. The native
+MusyX was tested like that on recorded tasks, with the console's compiler
+flags: it writes the same as the microcode does, compiled for ARM or for x86.
+That says nothing about speed. On the console, each logged run of a native
+task also prints a hash of its output, which must be the same in the console's
+`log.txt` and in a `--verbose` run on the PC.
+
+**MusyX.** Where the recompiled microcode spends its time, in ARM
+instructions for one task of the intro (4 blocks, 84 voices in all, 14.9
+million): voices' resampling and mixing 74%, ADPCM 20%, SP DMA 4%, echo
+1.5%, everything else under 1%. The native version needs 1.03 million for the
+same task. What makes the difference, besides not emulating lanes one by one:
+
+- resampling and mixing are separate loops, so that each fits the ARM11's 14
+  registers;
+- the ARMv6 16-bit multiplies (`SMLABB`, `SMLAD`), `SSAT`, `QADD16` for left
+  and right at once, `PKHTB`;
+- a voice whose volumes are all 0 is decoded but not resampled, and a silent
+  bus is skipped.
+
+The whole task is checked before anything is written (`check_task`): sizes,
+addresses, that no position leaves the sample buffers and no volume leaves 32
+bits. The samples lie in an array laid out like the microcode's DMEM, because
+the filter may read past what was loaded for a voice.
+
+Its output cannot be compared by run number, because timing decides which
+blocks are in which task. So it logs two hashes per block, of everything the
+sound depends on and of the output: at `--verbose`, for one task in 64.
+`RE2_MUSYX_HASHES=1` logs all of them on the PC, to look up the ones in the
+console's log. Only blocks with the same input hash say anything. The input
+hash leaves out addresses, the position in the echo's delay line and fields
+that hold leftovers (such as the loop position of a voice that does not reach
+its end): with them in it, no block with a voice was the same in two runs;
+without them about 1650 of the intro's are.
 
 Not modelled: `SP_STATUS`. Each task ends by setting a signal bit and
 executing `break`; RSPRecomp drops the status write and the runtime's

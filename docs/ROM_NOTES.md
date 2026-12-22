@@ -494,8 +494,8 @@ MusyX, first-generation task layout.
   mupen64plus-rsp-hle uses to select its MusyX v1 implementation
   (`hle.c`, `try_audio_task_detection`; that source lists this game).
 - A string `N64 RSP mixer V1.1` is at `0x800BA688`.
-- One task mixes 3 or 4 blocks of 192 samples (the task's `data_size` is
-  their number). Each block's description at `data_ptr` starts with the
+- One task mixes 3 or 4 blocks of 192 samples, sometimes 5 or 6 (the task's
+  `data_size` is their number). Each block's description at `data_ptr` starts with the
   number of voices as a halfword; descriptions are 0xA10 bytes apart (0x10
   plus 32 voices of 0x50). Counted on the PC: no voices in the opening
   screens, 10 to 20 in the intro movie, 24 to 28 in the first room.
@@ -509,6 +509,7 @@ MusyX, first-generation task layout.
   regardless. Counted on the PC build: 114.6 buffers per second once the
   event is sent at the console's rate; exactly 60 when it was sent once
   per retrace, and the sound crackled.
+- What the microcode does is described below ("The MusyX task").
 - Hand-written MIPS assembly for sample processing sits at the end of main's
   text (around `0x800B62C0`-`0x800B68C0`). It finds addresses near itself
   with `bltzal $zero` (never taken, but `$ra` is written) followed by an
@@ -521,6 +522,66 @@ MusyX, first-generation task layout.
     in `$t3` and calls it eight times with `jalr`. They are first reached
     when a new game starts; treating them as data made the PC build stop
     there with "Failed to find function at 0x800B682C".
+
+#### The MusyX task
+
+Read from the disassembly of the microcode (`0x800B2700`), except where it
+says "seen", which is from recording every task of three PC runs (title loop
+of 260 s, new game to the first room, and the same with shooting; 17379
+tasks). `src/game/musyx_native.cpp` does the same thing in C++.
+
+A block's description. Offsets are in bytes, volumes 16.16, positions in
+samples:
+
+| Offset | |
+| --- | --- |
+| 0x00 | half: number of voices (not read by the microcode) |
+| 0x02 | half: index of this block in the echo's delay line |
+| 0x04 | word: bit i set: voice i of the block before has stopped |
+| 0x08 | word: address of the state: 32 x 4 halves with each voice's last products, then 0x198 bytes carried from block to block (four 32-bit offsets, the surround bus, 4 samples of the echo's filter) |
+| 0x0C | word: address of the echo's description, or 0 |
+| 0x10 | voices, 0x50 bytes each |
+
+A voice:
+
+| Offset | |
+| --- | --- |
+| 0x00, 0x10 | 4 words each: volume and step per sample for left, right, surround and aux |
+| 0x20, 0x22 | halves: fraction of the first position, pitch as 4.12 |
+| 0x24, 0x30 | sample data and loop data: two addresses, two sizes (halves); the second part follows the first |
+| 0x3C, 0x3D | bytes: ADPCM frames of each; 0 at 0x3C means plain 16-bit samples |
+| 0x3E, 0x3F | bytes: samples to skip (bits 0-4) and whether the data starts with the second frame of a pair (bits 5-7) |
+| 0x40 | word: address of 8 ADPCM predictors. For plain samples: half, their number, and half, whether there is loop data |
+| 0x44 | word: address of the output, in the last voice only; that is also what ends the list |
+| 0x48, 0x4A | halves: position of the end and where it continues; bit 15 at 0x4A: in the loop data |
+| 0x4E | half: start position |
+
+A block with no voices has size 0 at 0x2C of its first voice, and the output
+address at 0x44.
+
+For each block the microcode:
+
+1. Adds the last products of voices that stopped to four offsets (one per
+   bus) and multiplies those by 0xF850/0x10000. They are mixed in as
+   constants, which turns the click of a stopped voice into a fade.
+2. Starts left with the previous block's surround bus and right with its
+   negative.
+3. Decodes each voice's ADPCM into DMEM. It is N64 VADPCM of order 2 (8
+   samples at a time, 32 per frame, residuals of 4 bits) in pairs of frames
+   of 40 bytes: the first two samples of each frame uncompressed, then 16
+   bytes for each. So every frame can be decoded without the one before.
+4. Resamples it with a 4-point filter of 64 phases, and mixes it into the four
+   buses with a volume that moves by a step each sample. Every product is
+   rounded and every sum saturated on its own.
+5. Echo: adds up delayed copies of the aux bus, adds the sum to left and right
+   and, through a 4-point filter, to the aux bus, which goes into the delay
+   line.
+6. Adds the offsets and writes left and right interleaved.
+
+Seen: 0 to 32 voices per block, up to 24 in the intro; nearly all ADPCM with
+1 to 12 frames, plain samples 504 times in 296292; pitch 0.13 to 1.73; echo
+always on with two taps over 3648 samples; surround used by 1 voice in 40. In
+a new game a quarter of the voices have all volumes at 0.
 
 ### FMV
 

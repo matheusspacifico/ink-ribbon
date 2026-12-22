@@ -64,6 +64,7 @@ add_executable(ink-ribbon
     "${ROOT}/src/game/audio.cpp"
     "${ROOT}/src/game/boot.cpp"
     "${ROOT}/src/game/movie.cpp"
+    "${ROOT}/src/game/musyx_native.cpp"
     "${ROOT}/src/game/os.cpp"
     "${ROOT}/src/game/overlays.cpp"
     "${ROOT}/src/game/rsp.cpp"
