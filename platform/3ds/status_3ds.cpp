@@ -32,14 +32,41 @@ std::atomic<uint8_t*> game_rdram{ nullptr };
 std::atomic<uint32_t> audio_buffers{ 0 };
 std::atomic<uint32_t> audio_peak{ 0 };
 
-void write_line(const char* text) {
+// Notes made while the game runs, for the reporter thread to write: the card
+// takes about 0.2 s for a line, during which the game thread that made the
+// note would stop every other game thread too.
+struct Note {
+    uint32_t ms;
+    char text[96];
+};
+constexpr uint32_t MAX_NOTES = 16;
+LightLock notes_lock;       // never held while a file is used
+Note notes[MAX_NOTES];
+uint32_t notes_made = 0, notes_written = 0;
+
+void write_line(const char* text, uint32_t ms = re2::now_ms() - start_ms) {
     LightLock_Lock(&file_lock);
     if (FILE* f = fopen(STATUS_PATH, "a")) {
-        uint32_t ms = re2::now_ms() - start_ms;
         fprintf(f, "[%4u.%03u] %s\n", (unsigned)(ms / 1000), (unsigned)(ms % 1000), text);
         fclose(f);
     }
     LightLock_Unlock(&file_lock);
+}
+
+void write_notes() {
+    for (;;) {
+        Note note;
+        LightLock_Lock(&notes_lock);
+        bool any = notes_written != notes_made;
+        if (any) {
+            note = notes[notes_written++ % MAX_NOTES];
+        }
+        LightLock_Unlock(&notes_lock);
+        if (!any) {
+            return;
+        }
+        write_line(note.text, note.ms);
+    }
 }
 
 long log_size() {
@@ -109,6 +136,7 @@ void reporter(void*) {
         svcSleepThread(1000000000ll);
         uint8_t* rdram = game_rdram.load();
         show_clock(rdram != nullptr);
+        write_notes();
         if (rdram == nullptr) {
             if (tick % 5 == 0) {
                 char line[80];
@@ -171,6 +199,7 @@ void reporter(void*) {
 
 void status::start() {
     LightLock_Init(&file_lock);
+    LightLock_Init(&notes_lock);
     start_ms = re2::now_ms();
     mkdir("sdmc:/3ds/ink-ribbon", 0777);
     if (FILE* f = fopen(STATUS_PATH, "w")) {
@@ -198,7 +227,17 @@ void status::note(const char* fmt, ...) {
     va_start(ap, fmt);
     vsnprintf(text, sizeof(text), fmt, ap);
     va_end(ap);
-    write_line(text);
+    if (game_rdram.load() == nullptr) {
+        write_line(text);
+        return;
+    }
+    LightLock_Lock(&notes_lock);
+    if (notes_made - notes_written < MAX_NOTES) {
+        Note& note = notes[notes_made++ % MAX_NOTES];
+        note.ms = re2::now_ms() - start_ms;
+        snprintf(note.text, sizeof(note.text), "%.95s", text);
+    }
+    LightLock_Unlock(&notes_lock);
 }
 
 void status::game_started(uint8_t* rdram) { game_rdram.store(rdram); }

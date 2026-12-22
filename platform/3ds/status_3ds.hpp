@@ -10,7 +10,8 @@
 namespace status {
     // Starts a new status.txt and the reporting thread. Call first in main.
     void start();
-    // One line, with the time, to status.txt only.
+    // One line, with the time, to status.txt only. Once the game has started
+    // it is written within a second or so, by the reporting thread.
     void note(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
     // From now on the game's memory can be read and the screen written.
     void game_started(uint8_t* rdram);
