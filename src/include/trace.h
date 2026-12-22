@@ -29,6 +29,17 @@ extern const char* volatile recomp3ds_trace_func;
 #else
 #define TRACE_ENTRY() RT64_3DS_PREEMPT_CHECK(rdram)
 #endif
+#elif RE2_PREEMPT
+/* The 3DS's preemption at every event (settings.ini: audio_mode=2,
+ * dbg_preempt_audio_ms=1000), on the PC build that uses the 3DS's runtime:
+ * tools/build_pc.sh --3ds-preempt. */
+#include <stdint.h>
+extern uint32_t ultramodern_preempt_pending;
+void ultramodern_preempt(uint8_t* rdram);
+void re2_trace_enter(const char* name);
+#define TRACE_ENTRY() \
+    if (__atomic_load_n(&ultramodern_preempt_pending, __ATOMIC_RELAXED)) ultramodern_preempt(rdram); \
+    re2_trace_enter(__func__);
 #elif RE2_TRACE
 void re2_trace_enter(const char* name);
 #define TRACE_ENTRY() re2_trace_enter(__func__);

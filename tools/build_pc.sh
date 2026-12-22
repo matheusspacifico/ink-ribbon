@@ -6,13 +6,15 @@
 # Nothing built here may be committed or distributed: it contains
 # recompiled game code.
 #
-#   tools/build_pc.sh [--headless-only | --3ds-runtime] [extra cmake arguments]
+#   tools/build_pc.sh [--headless-only | --3ds-runtime | --3ds-preempt] [extra cmake arguments]
 #
 # --headless-only skips RT64 (a long first build) and needs neither SDL2
 # nor Vulkan.
 # --3ds-runtime builds the headless one on the patched runtime of the 3DS
 # build (tools/build_3ds.sh must have run) into build/pc-3dsrt/, to separate
 # problems in that runtime from problems on the console.
+# --3ds-preempt is the same with preemption at every event, which the console
+# has off unless settings.ini asks for it, into build/pc-3dspre/.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -25,11 +27,15 @@ runtime=()
 if [[ ${1:-} == --headless-only ]]; then
     windowed=OFF
     shift
-elif [[ ${1:-} == --3ds-runtime ]]; then
+elif [[ ${1:-} == --3ds-runtime || ${1:-} == --3ds-preempt ]]; then
     windowed=OFF
     out=build/pc-3dsrt
+    if [[ $1 == --3ds-preempt ]]; then
+        out=build/pc-3dspre
+        runtime+=(-DRE2_PREEMPT=ON)
+    fi
     [[ -d build/3ds/src/N64ModernRuntime ]] || { echo "run tools/build_3ds.sh first" >&2; exit 1; }
-    runtime=(-DRE2_NMR_DIR="$PWD/build/3ds/src/N64ModernRuntime" -DRE2_NMR_IS_PATCHED=ON -DRECOMP_NO_MODS=ON)
+    runtime+=(-DRE2_NMR_DIR="$PWD/build/3ds/src/N64ModernRuntime" -DRE2_NMR_IS_PATCHED=ON -DRECOMP_NO_MODS=ON)
     shift
 fi
 if command -v ccache >/dev/null; then

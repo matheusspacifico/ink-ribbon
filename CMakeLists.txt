@@ -15,6 +15,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 option(RE2_TRACE "Record the most recently entered recompiled functions" ON)
+option(RE2_PREEMPT "Preempt game threads at function entry, as the 3DS can (needs its runtime)" OFF)
 
 set(GENERATED "${CMAKE_SOURCE_DIR}/generated")
 if(NOT EXISTS "${GENERATED}/funcs/recomp_overlays.inl" OR NOT EXISTS "${GENERATED}/overlay_map.inl")
@@ -62,7 +63,7 @@ target_compile_options(RecompiledFuncs PRIVATE
     # prototype in funcs.h; the linker still catches any that do not exist.
     -Wno-error=implicit-function-declaration
     -include "${CMAKE_SOURCE_DIR}/src/include/re2_host.h")
-target_compile_definitions(RecompiledFuncs PRIVATE RE2_TRACE=$<BOOL:${RE2_TRACE}>)
+target_compile_definitions(RecompiledFuncs PRIVATE RE2_TRACE=$<BOOL:${RE2_TRACE}> RE2_PREEMPT=$<BOOL:${RE2_PREEMPT}>)
 
 # The recompiled RSP microcode (tools/recompile_rsp.sh).
 file(GLOB RSP_SOURCES CONFIGURE_DEPENDS "${GENERATED}/rsp/*.cpp")

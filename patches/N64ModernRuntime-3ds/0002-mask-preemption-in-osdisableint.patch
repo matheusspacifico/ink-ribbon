@@ -1,0 +1,26 @@
+Mask preemption in __osDisableInt / __osRestoreInt.
+
+The series makes osSetIntMask(OS_IM_NONE) a section that is not preempted,
+but left these two empty. Resident Evil 2 guards its scheduler, thread and
+MusyX structures with them: preempted inside such a section, it never played
+its movies and made no sound.
+---
+--- a/librecomp/src/ultra_translation.cpp
++++ b/librecomp/src/ultra_translation.cpp
+@@ -125,11 +125,14 @@
+ }
+ 
+ extern "C" void __osDisableInt_recomp(uint8_t * rdram, recomp_context * ctx) {
+-    ;
++    // As osSetIntMask(OS_IM_NONE): a critical section that is not preempted.
++    // The game hands the result back to __osRestoreInt, so nested sections
++    // stay masked until the outermost one ends.
++    ctx->r2 = ultramodern::set_int_mask(0);
+ }
+ 
+ extern "C" void __osRestoreInt_recomp(uint8_t * rdram, recomp_context * ctx) {
+-    ;
++    ultramodern::set_int_mask((uint32_t)ctx->r4);
+ }
+ 
+ extern "C" void __osSetFpcCsr_recomp(uint8_t * rdram, recomp_context * ctx) {

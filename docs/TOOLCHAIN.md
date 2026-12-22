@@ -182,6 +182,10 @@ sizes would have had to wait for the SD card. Runs in parallel need separate
 working directories: each one keeps its ROM copy under
 `./build/pc/userdata/`.
 
+`tools/build_pc.sh --3ds-preempt` is that build with preemption at every
+event, into `build/pc-3dspre/`: what the console does with `audio_mode=2` and
+`dbg_preempt_audio_ms=1000` in `settings.ini`.
+
 ### Files on the SD card
 
 All in `sdmc:/3ds/ink-ribbon/`:

@@ -120,6 +120,14 @@ flag 32 bytes below RDRAM so that the test is one load from a register the
 function already has. nmr 0041 lets the platform hold the flag down: each
 preemption costs about 0.4 ms on an Old 3DS, so by default it only allows
 them while queued audio is short, and on an Old 3DS not at all.
+nmr 0041 also keeps a thread that called `osSetIntMask(OS_IM_NONE)` from
+being preempted, but `__osDisableInt` did nothing, and this game guards its
+scheduler, threads and MusyX with it in 30 places. The first console run with
+preemption on had no sound at all, and the PC build with preemption
+(`tools/build_pc.sh --3ds-preempt`) neither played the intro nor made a
+sound in 4 runs out of 4. `patches/N64ModernRuntime-3ds/0002-*` makes
+`__osDisableInt` and `__osRestoreInt` mask preemption too: with it the intro
+plays complete and with sound, 4 out of 4.
 
 ### The runtime patch series
 
@@ -139,10 +147,11 @@ runtime of about 17,000. Roughly:
   0019, 0020, 0032-0035, 0037, 0038.
 
 **Decided by the project owner:** the series is used as it is, straight from
-the submodule. No fork, and the PC builds keep the stock runtime. We add one
-patch on top (`patches/N64ModernRuntime-3ds/`), because the series let a
-display list's two completion events reach the game in the wrong order,
-which stops this game (RECOMP_DESIGN section 7).
+the submodule. No fork, and the PC builds keep the stock runtime. We add two
+patches on top (`patches/N64ModernRuntime-3ds/`): the series let a display
+list's two completion events reach the game in the wrong order, which stops
+this game (RECOMP_DESIGN section 7), and preempted threads inside
+`__osDisableInt` (above).
 
 Tooie3D applies it with `git am` inside the submodule's checkout. We do not
 touch submodules, so the build exports the pinned commit into
@@ -252,7 +261,8 @@ same console and renderer, build `a0e3945`):
   frames take 88 ms instead of 67. The main thread decodes MPEG for some 50
   ms without entering the runtime, and preemption is off, so neither the
   audio thread nor the scheduler, which steps the movie, can run meanwhile.
-  To try: `audio_mode=2` and `dbg_preempt_audio_ms=1000` in `settings.ini`.
+  To try, with a build that has the `__osDisableInt` patch: `audio_mode=2`
+  and `dbg_preempt_audio_ms=1000` in `settings.ini`.
 
 ## What is known about the game
 
