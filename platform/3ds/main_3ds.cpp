@@ -150,7 +150,7 @@ int main() {
 
     desc.entry = recomp::GameEntry{};
     desc.entry.rom_hash = ROM_HASH;
-    desc.entry.internal_name = "RESIDENT EVIL II";
+    desc.entry.internal_name = "Resident Evil II";
     desc.entry.display_name = "Resident Evil 2";
     desc.entry.game_id = desc.game_id;
     desc.entry.save_type = recomp::SaveType::AllowAll;

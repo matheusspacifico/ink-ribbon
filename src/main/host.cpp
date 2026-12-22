@@ -195,7 +195,7 @@ bool host::register_game(const Options& options) {
 
     recomp::GameEntry game{};
     game.rom_hash = ROM_HASH;
-    game.internal_name = "RESIDENT EVIL II";
+    game.internal_name = "Resident Evil II";
     game.display_name = "Resident Evil 2";
     game.game_id = GAME_ID;
     game.save_type = recomp::SaveType::AllowAll;
