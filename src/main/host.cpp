@@ -140,6 +140,7 @@ void watchdog(int seconds, void (*extra_report)()) {
     if (extra_report != nullptr) {
         extra_report();
     }
+    host::print_rom_stream_report();
     re2::print_rsp_counts();
     re2::print_trace();
     re2::print_thread_stacks();
@@ -157,6 +158,9 @@ bool host::parse_args(int argc, char** argv, Options& options) {
         else if (strcmp(argv[i], "--trace-sched") == 0) {
             re2::trace_sched = true;
         }
+        else if (strcmp(argv[i], "--stream") == 0) {
+            options.stream = true;
+        }
         else if (strcmp(argv[i], "--seconds") == 0 && i + 1 < argc) {
             options.seconds = atoi(argv[++i]);
         }
@@ -172,6 +176,7 @@ bool host::parse_args(int argc, char** argv, Options& options) {
     }
     if (options.rom_path == nullptr) {
         fprintf(stderr, "usage: %s <rom.z64> [--seconds N] [--mem 4|8] [--verbose] [--trace-sched]\n"
+                "       [--stream]\n"
                 "       [--press TIME:BUTTON[+BUTTON][:FRAMES],...]\n", argv[0]);
         return false;
     }
@@ -203,6 +208,9 @@ bool host::register_game(const Options& options) {
 
     re2::register_overlays();
 
+    if (options.stream) {
+        use_rom_stream();
+    }
     recomp::RomValidationError rom_result = recomp::select_rom(options.rom_path, GAME_ID);
     if (rom_result != recomp::RomValidationError::Good) {
         fprintf(stderr, "ROM rejected (error %d): %s\n", (int)rom_result, options.rom_path);

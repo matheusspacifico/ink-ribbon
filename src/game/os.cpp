@@ -1,6 +1,6 @@
 // libultra functions the game calls that the runtime does not provide, or
 // provides in a form that does not cover this game.
-#include <vector>
+#include <cassert>
 
 #include "recomp.h"
 #include "ultramodern/ultramodern.hpp"
@@ -34,21 +34,38 @@ namespace {
 using ThreadPtr = PTR(OSThread);
 using QueuePtr = PTR(PTR(OSThread));
 
+// Threads taken off a queue while it is rearranged. The game has ten; these
+// functions run several times a frame, so no heap.
+struct ThreadList {
+    static constexpr int MAX = 32;
+    ThreadPtr threads[MAX];
+    int count = 0;
+
+    void add(ThreadPtr t) {
+        assert(count < MAX);
+        threads[count++] = t;
+    }
+    // Puts them back last-first, which keeps the order of equal priorities.
+    void put_back(uint8_t* rdram, QueuePtr queue) {
+        while (count > 0) {
+            ultramodern::thread_queue_insert(rdram, queue, threads[--count]);
+        }
+    }
+};
+
 // Takes `t` out of `queue`, leaving the other threads in their order.
 // ultramodern only offers pop and priority-ordered insert, and inserts a
 // thread ahead of others with the same priority, so the remaining threads
 // are put back last-first.
 void queue_remove(uint8_t* rdram, QueuePtr queue, ThreadPtr t) {
-    std::vector<ThreadPtr> others;
+    ThreadList others;
     while (!ultramodern::thread_queue_empty(rdram, queue)) {
         ThreadPtr p = ultramodern::thread_queue_pop(rdram, queue);
         if (p != t) {
-            others.push_back(p);
+            others.add(p);
         }
     }
-    for (auto it = others.rbegin(); it != others.rend(); ++it) {
-        ultramodern::thread_queue_insert(rdram, queue, *it);
-    }
+    others.put_back(rdram, queue);
     TO_PTR(OSThread, t)->queue = NULLPTR;
 }
 
@@ -131,14 +148,12 @@ extern "C" void re2_osYieldThread(uint8_t* rdram, void* ctx) {
 
     // Inserting this thread first and the others after it (last-first)
     // leaves it behind every thread of equal priority.
-    std::vector<ThreadPtr> others;
+    ThreadList others;
     while (!ultramodern::thread_queue_empty(rdram, ultramodern::running_queue)) {
-        others.push_back(ultramodern::thread_queue_pop(rdram, ultramodern::running_queue));
+        others.add(ultramodern::thread_queue_pop(rdram, ultramodern::running_queue));
     }
     ultramodern::thread_queue_insert(rdram, ultramodern::running_queue, ultramodern::this_thread());
-    for (auto it = others.rbegin(); it != others.rend(); ++it) {
-        ultramodern::thread_queue_insert(rdram, ultramodern::running_queue, *it);
-    }
+    others.put_back(rdram, ultramodern::running_queue);
     ultramodern::run_next_thread_and_wait(rdram);
 }
 

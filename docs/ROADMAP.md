@@ -79,9 +79,17 @@ yet seen on a real GPU.
 
 ## Phase 3 - First boot on 3DS
 
-- Add rt64-3ds; replicate Tooie3D's build (`nmr-patch`, `host-tools`,
-  `codegen`, `3dsx`/`cia` targets) for this game.
-- ROM streaming from `sdmc:/3ds/ink-ribbon/`.
+- [x] Measure the recompiled code for ARM: 6 MiB, not a constraint.
+- [x] Add rt64-3ds; replicate Tooie3D's build for this game
+      (`tools/build_3ds.sh`; the `cia` target is left for Phase 5).
+- [ ] ROM streaming from `sdmc:/3ds/ink-ribbon/`, checked by hash. Built;
+      the read path is proven on the PC (`--stream`), not yet on the console.
+- [ ] First run on the console with the null renderer: the game's threads
+      start, the ROM streams, the audio task and movie tasks run. Gives the
+      cost of the recompiled MusyX and movie microcode on the ARM11.
+- [ ] rt64-3ds patches for this game: gather the four display lists of a
+      frame, follow `G_LOAD_UCODE`, draw `G_BG_COPY` and `G_BG_1CYC`
+      (ARCHITECTURE.md, "What differs for this game").
 
 Exit test: title screen on the real Old 3DS.
 

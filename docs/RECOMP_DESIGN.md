@@ -376,9 +376,28 @@ no difference either way. Treat an early stop with that signature as a
 real intermittent ordering problem between the runtime's task-completion
 events and the game's scheduler, not as noise, if it shows up again.
 
+It did, on the runtime as patched for the 3DS, in the PC build that uses it
+(`tools/build_pc.sh --3ds-runtime`): 7 runs out of 7 stopped with that
+signature before or in the first room. The cause is the queue through which
+host threads hand events to the game (`external_messages` in ultramodern's
+`mesgqueue.cpp`): a moodycamel `ConcurrentQueue`, which keeps the order of
+items enqueued by one thread, but not between threads. The stock runtime
+sends "RSP done" and "RDP done" for a display list from the same thread;
+rt64-3ds's series sends the first from the game thread. `--trace-sched`
+logs showed 32 to 43 lists per run whose "DP done" was delivered before
+"SP done", and each run ended right after one, with two of the frame's four
+lists sent. Enqueueing them in the right order was not enough (23 to 28
+inversions, still stopping); `patches/N64ModernRuntime-3ds/0001-*.patch`
+also makes all threads enqueue as one producer.
+
+The stock runtime has the same queue, and there the completions of an
+*audio* task and of a display list do come from different threads. That may
+be the one stop seen on it **(verify)**; the PC build keeps the stock code.
+
 Tooie3D solves the same problem on the 3DS with a preemption check at the
-entry of every recompiled function. That is worth revisiting in Phase 3;
-on the PC the hooks are enough so far.
+entry of every recompiled function. Our 3DS build has those checks too
+(`src/include/trace.h`); whether they switch threads is the platform's
+decision, see ARCHITECTURE.md, "Preemption".
 
 ## 8. Order of bring-up
 
@@ -396,3 +415,7 @@ on the PC the hooks are enough so far.
    the button map. RT64 identifies both of the game's graphics microcodes
    from its own database. Seen so far, on a software Vulkan device: the
    opening screens, the intro movie and the title screen.
+4. The 3DS (`tools/build_3ds.sh`, `platform/3ds/`): the same game code and
+   hooks on the patched runtime with rt64-3ds's platform layer and
+   renderer. Links; first with the null renderer (`NULLGFX.TXT`), to prove
+   the CPU side, the ROM stream and the threads on the console.

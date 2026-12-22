@@ -13,6 +13,8 @@ namespace host {
         int seconds = 0;
         // RDRAM size reported to the game, in MiB (4 or 8).
         int mem_mib = 4;
+        // Read the ROM from its file on demand, as the 3DS does.
+        bool stream = false;
     };
 
     // Parses argv; prints usage and returns false if there is no ROM path.
@@ -32,6 +34,10 @@ namespace host {
     // and ends the process when the time is up. `extra_report`, if not
     // null, is called first in the final report.
     void start_watchdog(const Options& options, void (*extra_report)());
+
+    // rom_stream.cpp, for Options::stream.
+    void use_rom_stream();
+    void print_rom_stream_report();
 
     // Counters for the watchdog line, updated by the renderer in use.
     void count_display_list();

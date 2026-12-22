@@ -38,6 +38,9 @@ tools/build_pc.sh           # desktop build -> build/pc/ink-ribbon-headless and 
 tools/build_pc.sh --headless-only   # skip RT64; needs no SDL2 or Vulkan
 build/pc/ink-ribbon-headless rom/baserom.us.rev1.z64 --seconds 10 [--mem 8] [--verbose] [--trace-sched]
 build/pc/ink-ribbon rom/baserom.us.rev1.z64 [--seconds N] [--mem 8] [--verbose]   # window (RT64 + SDL2)
+tools/build_3ds.sh          # 3DS build -> build/3ds/ink-ribbon.3dsx (patched runtime in build/3ds/src/)
+tools/build_pc.sh --3ds-runtime   # headless PC build on the 3DS's patched runtime -> build/pc-3dsrt/
+                            # its --stream reads the ROM from the file on demand, as the 3DS does
 # both take --press "45:down,47:a,..." (scripted controller input; syntax in src/main/host.hpp)
 tools/measure_arm_size.sh [O2-gpr64 ...]   # size of generated/ compiled for ARM
 tools/hello3ds/build.sh   # 3DS smoke test -> build/hello3ds/hello3ds.3dsx
@@ -84,10 +87,10 @@ to reporting 4 MiB of RDRAM, the configuration the Old 3DS will use.
 `config/` recomp and splat configuration (`config/rsp/` one RSPRecomp
 config per microcode) · `patches/` patch files for submodules, applied to
 build-time copies · `docs/` documentation ·
-`rom/` user ROM (ignored) · `tools/` scripts · `platform/3ds/` 3DS-side code
-(so far only the SD-card logger) · `logs/` console logs the user copies in
+`rom/` user ROM (ignored) · `tools/` scripts · `platform/3ds/` 3DS entry
+point and CMake file (`log.c` there is only used by `tools/hello3ds`) · `logs/` console logs the user copies in
 for analysis (ignored; read `logs/log.txt` when asked about a run) ·
-`lib/` submodules (N64Recomp, N64ModernRuntime, rt64; never edited in place) ·
+`lib/` submodules (N64Recomp, N64ModernRuntime, rt64, rt64-3ds; never edited in place) ·
 `src/` host code: `main/` entry points (`host.cpp` is shared by both),
 `pc/` RT64 renderer glue, `game/` hooks and libultra
 replacements, `include/` headers (`re2_host.h` and `trace.h` are compiled

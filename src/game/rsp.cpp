@@ -191,8 +191,10 @@ extern "C" void re2_osSpTaskStartGo(uint8_t* rdram, void* ctx_) {
 
     // A movie/image task submitted as a graphics task. Hand the SP task
     // thread a copy whose type is not M_GFXTASK; the wrapper above puts the
-    // type back before the microcode sees it. The scheduler is the only
-    // caller and one task of this kind is in flight at a time.
+    // type back before the microcode sees it. Not M_AUDTASK either: the 3DS
+    // platform drops tasks of that type when its audio is switched off, and
+    // with them the movie. The scheduler is the only caller and one task of
+    // this kind is in flight at a time.
     static PTR(OSTask) copy_ = NULLPTR;
     if (copy_ == NULLPTR) {
         uint8_t* host = static_cast<uint8_t*>(recomp::alloc(rdram, sizeof(OSTask)));
@@ -200,7 +202,7 @@ extern "C" void re2_osSpTaskStartGo(uint8_t* rdram, void* ctx_) {
     }
     OSTask* copy = TO_PTR(OSTask, copy_);
     *copy = *task;
-    copy->t.type = M_AUDTASK;
+    copy->t.type = M_VIDTASK;
     ultramodern::submit_rsp_task(rdram, copy_);
 }
 

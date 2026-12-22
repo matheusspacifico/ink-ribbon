@@ -21,7 +21,12 @@ if(NOT EXISTS "${GENERATED}/funcs/recomp_overlays.inl" OR NOT EXISTS "${GENERATE
     message(FATAL_ERROR "generated/ is missing; run tools/build_split.sh and tools/recompile.sh")
 endif()
 
-add_subdirectory(lib/N64ModernRuntime)
+# The runtime. By default the stock submodule; tools/build_pc.sh
+# --3ds-runtime points this at the copy the 3DS build patches, to try that
+# runtime where debugging is easy.
+set(RE2_NMR_DIR "${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime" CACHE PATH "N64ModernRuntime to build with")
+option(RE2_NMR_IS_PATCHED "RE2_NMR_DIR already has patches/N64ModernRuntime applied" OFF)
+add_subdirectory("${RE2_NMR_DIR}" "${CMAKE_BINARY_DIR}/lib/N64ModernRuntime")
 
 # The windowed executable needs RT64 (lib/rt64), SDL2 and a Vulkan loader.
 # -DRE2_WINDOWED=OFF builds only the headless one, which needs none of them.
@@ -38,7 +43,7 @@ if(RE2_WINDOWED)
     target_include_directories(rt64 PRIVATE "${CMAKE_BINARY_DIR}/rt64/src")
 endif()
 
-set(NMR "${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime")
+set(NMR "${RE2_NMR_DIR}")
 set(RECOMP_INCLUDES
     "${NMR}/N64Recomp/include"
     "${NMR}/librecomp/include"
@@ -71,6 +76,9 @@ endif()
 set(NMR_PATCHED "${CMAKE_BINARY_DIR}/N64ModernRuntime-patched")
 set(RSP_VU_IMPL "librecomp/include/librecomp/rsp_vu_impl.hpp")
 file(GLOB NMR_PATCHES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/patches/N64ModernRuntime/*.patch")
+if(RE2_NMR_IS_PATCHED)
+    set(NMR_PATCHES "")
+endif()
 find_program(PATCH_PROGRAM patch REQUIRED)
 set(NMR_PATCH_COMMANDS "")
 foreach(p ${NMR_PATCHES})
@@ -101,6 +109,7 @@ endif()
 add_executable(ink-ribbon-headless
     src/main/main_headless.cpp
     src/main/host.cpp
+    src/main/rom_stream.cpp
     src/game/audio.cpp
     src/game/boot.cpp
     src/game/os.cpp
@@ -109,7 +118,8 @@ add_executable(ink-ribbon-headless
     src/game/trace.cpp)
 target_include_directories(ink-ribbon-headless PRIVATE
     "${GENERATED}/funcs" "${GENERATED}" ${RECOMP_INCLUDES})
-target_compile_definitions(ink-ribbon-headless PRIVATE RE2_TRACE=$<BOOL:${RE2_TRACE}>)
+target_compile_definitions(ink-ribbon-headless PRIVATE
+    RE2_TRACE=$<BOOL:${RE2_TRACE}> RE2_NMR_IS_PATCHED=$<BOOL:${RE2_NMR_IS_PATCHED}>)
 target_compile_options(ink-ribbon-headless PRIVATE -Wall -Wextra -Wno-unused-parameter)
 # Export symbols so crash reports can name recompiled functions.
 target_link_options(ink-ribbon-headless PRIVATE -rdynamic)
@@ -122,6 +132,7 @@ if(RE2_WINDOWED)
     add_executable(ink-ribbon
         src/main/main_window.cpp
         src/main/host.cpp
+        src/main/rom_stream.cpp
         src/pc/rt64_context.cpp
         src/game/audio.cpp
     src/game/boot.cpp
@@ -138,7 +149,7 @@ if(RE2_WINDOWED)
         "${CMAKE_BINARY_DIR}/rt64/src"
         ${SDL2_INCLUDE_DIRS})
     target_compile_definitions(ink-ribbon PRIVATE
-        RE2_TRACE=$<BOOL:${RE2_TRACE}> HLSL_CPU RT64_SDL_WINDOW_VULKAN)
+        RE2_TRACE=$<BOOL:${RE2_TRACE}> RE2_NMR_IS_PATCHED=0 HLSL_CPU RT64_SDL_WINDOW_VULKAN)
     target_compile_options(ink-ribbon PRIVATE -fno-strict-aliasing -fms-extensions)
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
         target_compile_options(ink-ribbon PRIVATE -march=nehalem)

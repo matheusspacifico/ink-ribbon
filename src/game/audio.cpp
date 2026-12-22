@@ -19,6 +19,9 @@
 #include <cinttypes>
 #include <cstdio>
 #include <thread>
+#ifdef __3DS__
+#include "ultramodern/host_thread.hpp"
+#endif
 
 #include "recomp.h"
 #include "ultramodern/ultramodern.hpp"
@@ -36,21 +39,31 @@ std::atomic<uint32_t> ai_message{ 0 };
 std::atomic<uint32_t> game_rate{ 22050 };
 // Frames in the buffer the game queued most recently.
 std::atomic<uint32_t> buffer_frames{ 192 };
-std::atomic<uint64_t> events_posted{ 0 };
-std::atomic<uint64_t> buffers_received{ 0 };
+// Only their signed difference matters, so they may wrap. It can be -1 for a
+// moment: the pacer's reset below races with a buffer arriving.
+std::atomic<uint32_t> events_posted{ 0 };
+std::atomic<uint32_t> buffers_received{ 0 };
 std::atomic<uint32_t> last_buffer_ms{ 0 };
+
+// How often the pacer looks. One buffer lasts 8.7 ms; on the 3DS every
+// wake-up costs the game's core a thread switch.
+#ifdef __3DS__
+constexpr int PACER_SLEEP_MS = 4;
+#else
+constexpr int PACER_SLEEP_MS = 1;
+#endif
 
 void pacer(size_t (*frames_remaining)()) {
     for (;;) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        std::this_thread::sleep_for(std::chrono::milliseconds(PACER_SLEEP_MS));
         uint32_t mq = ai_queue.load();
         if (mq == 0) {
             continue;
         }
-        uint64_t posted = events_posted.load();
-        uint64_t received = buffers_received.load();
+        uint32_t posted = events_posted.load();
+        uint32_t received = buffers_received.load();
         // Events the game has not answered with a buffer yet.
-        uint64_t outstanding = posted > received ? posted - received : 0;
+        uint32_t outstanding = (uint32_t)std::max<int32_t>((int32_t)(posted - received), 0);
         if (outstanding != 0 && re2::now_ms() - last_buffer_ms.load() > 100) {
             // An event was lost (the game's queue was full, or it is not
             // listening right now). Start counting again.
@@ -63,8 +76,8 @@ void pacer(size_t (*frames_remaining)()) {
         // Keep about 50 ms waiting: enough to ride out a late game thread
         // (they only switch inside runtime calls), short enough not to be
         // heard as delay.
-        uint64_t target = game_rate.load() / 20;
-        uint64_t waiting = frames_remaining() + outstanding * buffer_frames.load();
+        uint32_t target = game_rate.load() / 20;
+        uint32_t waiting = (uint32_t)frames_remaining() + outstanding * buffer_frames.load();
         if (waiting < target) {
             events_posted.fetch_add(1);
             ultramodern::enqueue_external_message_src(
@@ -77,7 +90,16 @@ void pacer(size_t (*frames_remaining)()) {
 } // namespace
 
 void re2::start_audio_pacer(size_t (*frames_remaining)()) {
+#ifdef __3DS__
+    // A thread with the runtime's timer thread's priority and core, above the
+    // game's threads. Never joined: it runs until the process ends.
+    static ultramodern::HostThread thread;
+    thread = ultramodern::HostThread(ultramodern::HostThreadKind::Timer,
+                                     [frames_remaining] { pacer(frames_remaining); });
+    thread.detach();
+#else
     std::thread{ pacer, frames_remaining }.detach();
+#endif
 }
 
 void re2::audio_set_rate(uint32_t rate) {
@@ -88,7 +110,7 @@ void re2::audio_buffer_received(size_t frames) {
     buffer_frames.store((uint32_t)frames);
     last_buffer_ms.store(re2::now_ms());
     // The driver queues one buffer before it waits for its first event.
-    if (buffers_received.load() < events_posted.load()) {
+    if ((int32_t)(events_posted.load() - buffers_received.load()) > 0) {
         buffers_received.fetch_add(1);
     }
 }

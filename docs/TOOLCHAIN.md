@@ -142,6 +142,45 @@ executable write the memory around the address arguments of run number
 frame outside the game. Those files are game data; keep them out of the
 repository.
 
+## 3DS build (Phase 3)
+
+```sh
+git submodule update --init --recursive
+tools/build_3ds.sh      # -> build/3ds/ink-ribbon.3dsx
+```
+
+Needs devkitPro and the same `generated/` as the PC build. The first build
+takes about a minute, later ones seconds (`ccache`). The `.3dsx` contains
+recompiled game code: never commit or distribute it.
+
+The script exports the pinned commits of `lib/N64ModernRuntime` and
+`lib/rt64-3ds` to `build/3ds/src/` and patches the copies: first rt64-3ds's
+own series for the runtime (`lib/rt64-3ds/nmr-patches/`, 57 of its 58
+patches), then `patches/N64ModernRuntime/`, then `patches/rt64-3ds/` if it
+exists. It does so again only when a commit, a patch or the script changes.
+`platform/3ds/CMakeLists.txt` builds from there. Why, and what is in the
+series: ARCHITECTURE.md, "The 3DS port".
+
+`tools/build_pc.sh --3ds-runtime` builds the headless PC executable on that
+same patched runtime, into `build/pc-3dsrt/`. If something fails on the
+console, try it there first. It also takes `--stream`, which reads the ROM
+from the file on demand like the 3DS and reports how often caches of several
+sizes would have had to wait for the SD card. Runs in parallel need separate
+working directories: each one keeps its ROM copy under
+`./build/pc/userdata/`.
+
+### Files on the SD card
+
+All in `sdmc:/3ds/ink-ribbon/`:
+
+| File | |
+| --- | --- |
+| `ink-ribbon.3dsx` | only if started from the card instead of with `3dslink` |
+| `re2.n64.us.1.1.z64` | the ROM. Any file name works the first time: it is found by its hash and renamed. The whole file is hashed at every start |
+| `log.txt`, `log.prev.txt` | the log of this run and of the one before |
+| `settings.ini` | written by the touch-screen menu |
+| `NULLGFX.TXT` | if a file of this name exists, display lists are accepted and not drawn. For telling a CPU problem from a renderer problem |
+
 ## Size of the code on the 3DS
 
 ```sh

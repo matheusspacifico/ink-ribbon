@@ -31,6 +31,8 @@ ink-ribbon.3dsx / ink-ribbon.cia      ROM data streamed from SD at run time
 | N64ModernRuntime | libultra reimplementation, threads, memory, recomp glue | <https://github.com/N64Recomp/N64ModernRuntime> | GPL-3.0 |
 | rt64-3ds | citro3d display-list renderer (F3DEX/F3DEX2), 3DS entry point, audio, input, ROM streaming, patch series for the two projects above | <https://github.com/oneup03/rt64-3ds> | MIT |
 | libctru / citro3d | 3DS system and GPU libraries | devkitPro | zlib |
+| OpenDSP | DSP firmware and library, so no firmware dump is needed; submodule of rt64-3ds | <https://github.com/Cellenseres/OpenDSP> | BSD-2-Clause |
+| GamepadMotionHelpers | Motion sensor math; submodule of rt64-3ds | <https://github.com/JibbSmart/GamepadMotionHelpers> | MIT |
 
 Reference port using this exact stack: Tooie3D
 (<https://github.com/oneup03/tooie3d>), which reports 15-25 fps for
@@ -97,7 +99,13 @@ never loaded. `rom_stream.cpp` implements it as a cache of 128 KiB blocks
 (2 MiB by default, least recently used replaced) over one unbuffered
 `FILE*`, with a thread that reads one block ahead; its authors measured
 about 10 ms per card read whatever the size. The stored ROM is hashed in
-64 KiB pieces at start. `rom_find.cpp` first looks for the ROM under other
+64 KiB pieces at start. For this game the default cache is right: from a
+cold start into the first room (95 s, `--stream` on the PC, which simulates
+the cache) the game reads 4.2 MiB in 6605 reads and would wait for the card
+97 times, at most 30 times in one second, when the room loads. That is
+about 0.3 s at 10 ms a read **(verify on the console)**. 8 MiB of cache
+would save 13 of the 97, and 32 KiB blocks would cost 50 more.
+`rom_find.cpp` first looks for the ROM under other
 names and byte orders and, by hash, moves or converts it into place.
 
 **Preemption.** The runtime switches game threads only inside message calls
@@ -128,15 +136,20 @@ runtime of about 17,000. Roughly:
 - mods, which we do not use but the later patches build on: 0016, 0017,
   0019, 0020, 0032-0035, 0037, 0038.
 
+**Decided by the project owner:** the series is used as it is, straight from
+the submodule. No fork, and the PC builds keep the stock runtime. We add one
+patch on top (`patches/N64ModernRuntime-3ds/`), because the series let a
+display list's two completion events reach the game in the wrong order,
+which stops this game (RECOMP_DESIGN section 7).
+
 Tooie3D applies it with `git am` inside the submodule's checkout. We do not
-touch submodules, so the build exports the pinned commit into `build/` and
-applies the series there. Tried on our pins (N64ModernRuntime `e4342ae`,
-one commit past Tooie3D's): everything applies except N64Recomp 0008, a
+touch submodules, so the build exports the pinned commit into
+`build/3ds/src/` and applies the series there. On our pins (N64ModernRuntime
+`e4342ae`, one commit past Tooie3D's) everything applies except N64Recomp 0008, a
 change to `--dump-context` in the host tool, which the 3DS build does not
-need. The result compiles with devkitARM 16.1 together with rt64-3ds,
-about 1.9 MB of code and data before linking. The export must have LF line
-endings: on the reference machine `core.autocrlf=true` gives the
-submodules' working copies CRLF.
+need. The whole executable is 7.9 MiB of code and read-only data. The
+export must have LF line endings: on the reference machine
+`core.autocrlf=true` gives the submodules' working copies CRLF.
 
 ### What differs for this game
 
@@ -181,6 +194,10 @@ submodules' working copies CRLF.
 10. **Preemption** is optional for us: the ten known busy-wait loops have
     hooks. The first build carries the checks, so that it can be switched
     on from the settings menu and measured.
+11. **`3dslink`.** Started that way, the platform leaves its output to
+    3dslink's network console, creates an empty `log.txt`, and then turns
+    the wireless off. `main_3ds.cpp` clears `__3dslink_host` first, so the
+    log always goes to the card.
 
 ## What is known about the game
 
@@ -215,7 +232,7 @@ tools/      helper scripts
 src/        our host code: entry points, game-specific hooks
 patches/    patch files for submodules, applied to build-time copies
 platform/   3DS entry point and build files
-lib/        git submodules: N64Recomp, N64ModernRuntime, rt64
+lib/        git submodules: N64Recomp, N64ModernRuntime, rt64, rt64-3ds
 generated/  (ignored) recompiler output
 asm/        (ignored) disassembly
 build/      (ignored) build products
