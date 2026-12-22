@@ -17,14 +17,27 @@ extern "C" {
 
 #if defined(__3DS__)
 #include "rt64_3ds_preempt.h"
+#if RE2_TRACE
+/* The running function's name, for the bring-up report (status_3ds.cpp) and
+ * rt64-3ds's sampling profile. */
+extern const char* volatile recomp3ds_trace_func;
+#define TRACE_ENTRY() \
+    RT64_3DS_PREEMPT_CHECK(rdram) \
+    const char* const re2_trace_caller = recomp3ds_trace_func; \
+    recomp3ds_trace_func = __func__;
+#define TRACE_RETURN() recomp3ds_trace_func = re2_trace_caller;
+#else
 #define TRACE_ENTRY() RT64_3DS_PREEMPT_CHECK(rdram)
+#endif
 #elif RE2_TRACE
 void re2_trace_enter(const char* name);
 #define TRACE_ENTRY() re2_trace_enter(__func__);
 #else
 #define TRACE_ENTRY()
 #endif
+#ifndef TRACE_RETURN
 #define TRACE_RETURN()
+#endif
 
 #ifdef __cplusplus
 }

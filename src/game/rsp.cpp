@@ -162,6 +162,15 @@ RspUcodeFunc* re2::get_rsp_microcode(const OSTask* task) {
     return run_microcode;
 }
 
+namespace {
+std::atomic<uint32_t> display_lists{ 0 }, audio_tasks{ 0 }, movie_tasks{ 0 };
+}
+
+re2::TaskCounts re2::task_counts() {
+    const Microcode* m = running.load();
+    return { display_lists.load(), audio_tasks.load(), movie_tasks.load(), m != nullptr ? m->name : nullptr };
+}
+
 void re2::print_rsp_counts() {
     for (const Microcode& m : microcodes) {
         printf("[rsp] %-22s 0x%08" PRIX32 ": %" PRIu64 " runs\n", m.name, m.text, m.runs.load());
@@ -185,10 +194,12 @@ extern "C" void re2_osSpTaskStartGo(uint8_t* rdram, void* ctx_) {
     const Microcode* m = task->t.type == M_GFXTASK ? find_microcode(task->t.ucode) : nullptr;
     if (m == nullptr) {
         // A display list, or the audio task: stock routing.
+        (task->t.type == M_GFXTASK ? display_lists : audio_tasks)++;
         ultramodern::submit_rsp_task(rdram, task_);
         return;
     }
 
+    movie_tasks++;
     // A movie/image task submitted as a graphics task. Hand the SP task
     // thread a copy whose type is not M_GFXTASK; the wrapper above puts the
     // type back before the microcode sees it. Not M_AUDTASK either: the 3DS

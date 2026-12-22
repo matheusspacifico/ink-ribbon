@@ -1,0 +1,160 @@
+#include "status_3ds.hpp"
+
+#include <atomic>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <sys/stat.h>
+
+#include <3ds.h>
+
+#include "game_profile.h"
+#include "recomp3ds.h"
+#include "recomp3ds_internal.h"
+#include "ultramodern/ultramodern.hpp"
+
+#include "re2.hpp"
+
+// ultramodern's counters (mesgqueue.cpp): 0 events queued, 1 events dropped
+// because the game's queue was full, 2 thread switches, 4 retraces.
+extern "C" volatile uint32_t ultramodern_dbg_counts[8];
+
+namespace {
+
+constexpr const char* STATUS_PATH = "sdmc:/3ds/ink-ribbon/status.txt";
+constexpr const char* LOG_PATH = "sdmc:/3ds/ink-ribbon/log.txt";
+constexpr int SCREEN_ROW = 8;
+
+LightLock file_lock;
+uint32_t start_ms = 0;
+std::atomic<uint8_t*> game_rdram{ nullptr };
+std::atomic<uint32_t> audio_buffers{ 0 };
+std::atomic<uint32_t> audio_peak{ 0 };
+
+void write_line(const char* text) {
+    LightLock_Lock(&file_lock);
+    if (FILE* f = fopen(STATUS_PATH, "a")) {
+        uint32_t ms = re2::now_ms() - start_ms;
+        fprintf(f, "[%4u.%03u] %s\n", (unsigned)(ms / 1000), (unsigned)(ms % 1000), text);
+        fclose(f);
+    }
+    LightLock_Unlock(&file_lock);
+}
+
+long log_size() {
+    struct stat st;
+    return stat(LOG_PATH, &st) == 0 ? (long)st.st_size : -1;
+}
+
+// Each game thread as id:queue. The queue is the message queue (or the run
+// queue) it waits in; "run" is the one thread that is in none.
+void describe_threads(uint8_t* rdram, char* out, size_t size) {
+    ultramodern::ThreadLoad loads[16];
+    size_t n = ultramodern::get_thread_loads(loads, 16);
+    size_t used = 0;
+    out[0] = '\0';
+    for (size_t i = 0; i < n && used + 24 < size; i++) {
+        uint32_t offset = (uint32_t)loads[i].thread & 0x7FFFFFFFu;
+        if (offset >= 0x400000) {
+            continue;
+        }
+        const OSThread* t = reinterpret_cast<const OSThread*>(rdram + offset);
+        uint32_t queue = (uint32_t)t->queue;
+        used += queue == 0
+            ? (size_t)snprintf(out + used, size - used, "%d:run ", (int)t->id)
+            : (size_t)snprintf(out + used, size - used, "%d:%06lX ", (int)t->id, (unsigned long)(queue & 0xFFFFFF));
+    }
+}
+
+void reporter(void*) {
+    uint32_t last_vi = 0, last_switches = 0, last_lists = 0;
+    for (int tick = 1;; tick++) {
+        svcSleepThread(1000000000ll);
+        uint8_t* rdram = game_rdram.load();
+        if (rdram == nullptr) {
+            if (tick % 5 == 0) {
+                char line[80];
+                snprintf(line, sizeof(line), "waiting for the game to start; log.txt %ld bytes", log_size());
+                write_line(line);
+            }
+            continue;
+        }
+        re2::TaskCounts tasks = re2::task_counts();
+        uint32_t vi = ultramodern_dbg_counts[4], switches = ultramodern_dbg_counts[2];
+        const char* function = recomp3ds_trace_func;
+        char threads[200];
+        describe_threads(rdram, threads, sizeof(threads));
+
+        if (!recomp3ds::settings_menu_open()) {
+            recomp3ds::screen_printf(
+                "\x1b[%d;0Hretraces %lu (%lu/s)  switches %lu/s\x1b[K\n"
+                "lists %lu (%lu/s)  movie tasks %lu\x1b[K\n"
+                "audio tasks %lu buffers %lu peak %lu\x1b[K\n"
+                "microcode: %.28s\x1b[K\n"
+                "in: %.34s\x1b[K\n"
+                "%.38s\x1b[K\n%.38s\x1b[K\n",
+                SCREEN_ROW, (unsigned long)vi, (unsigned long)(vi - last_vi),
+                (unsigned long)(switches - last_switches), (unsigned long)tasks.display_lists,
+                (unsigned long)(tasks.display_lists - last_lists), (unsigned long)tasks.movie,
+                (unsigned long)tasks.audio, (unsigned long)audio_buffers.load(),
+                (unsigned long)audio_peak.load(), tasks.running ? tasks.running : "-",
+                function ? function : "-", threads, strlen(threads) > 38 ? threads + 38 : "");
+        }
+        if (tick <= 20 || tick % 5 == 0) {
+            char line[480];
+            snprintf(line, sizeof(line),
+                "vi %lu (+%lu) switches +%lu events %lu dropped %lu | lists %lu (+%lu) audio tasks %lu movie tasks %lu "
+                "microcode %s | buffers %lu peak %lu queued %u | in %s | %s| log.txt %ld",
+                (unsigned long)vi, (unsigned long)(vi - last_vi), (unsigned long)(switches - last_switches),
+                (unsigned long)ultramodern_dbg_counts[0], (unsigned long)ultramodern_dbg_counts[1],
+                (unsigned long)tasks.display_lists, (unsigned long)(tasks.display_lists - last_lists),
+                (unsigned long)tasks.audio, (unsigned long)tasks.movie, tasks.running ? tasks.running : "-",
+                (unsigned long)audio_buffers.load(), (unsigned long)audio_peak.load(),
+                (unsigned)recomp3ds::audio_frames_queued(), function ? function : "-", threads, log_size());
+            write_line(line);
+            // And have the platform's log written out to the card itself.
+            recomp3ds::log_sync();
+        }
+        last_vi = vi;
+        last_switches = switches;
+        last_lists = tasks.display_lists;
+    }
+}
+
+} // namespace
+
+void status::start() {
+    LightLock_Init(&file_lock);
+    start_ms = re2::now_ms();
+    mkdir("sdmc:/3ds/ink-ribbon", 0777);
+    if (FILE* f = fopen(STATUS_PATH, "w")) {
+        fclose(f);
+    }
+    // Above every game and runtime thread, so that it still reports when one
+    // of them spins; it sleeps nearly all the time.
+    threadCreate(reporter, nullptr, 16 * 1024, 0x26, 0, true);
+}
+
+void status::note(const char* fmt, ...) {
+    char text[240];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(text, sizeof(text), fmt, ap);
+    va_end(ap);
+    write_line(text);
+}
+
+void status::game_started(uint8_t* rdram) { game_rdram.store(rdram); }
+
+void status::audio_buffer(const int16_t* samples, size_t count) {
+    int peak = 0;
+    for (size_t i = 0; i < count; i++) {
+        int v = abs(samples[i]);
+        peak = v > peak ? v : peak;
+    }
+    if ((uint32_t)peak > audio_peak.load()) {
+        audio_peak.store((uint32_t)peak);
+    }
+    audio_buffers.fetch_add(1);
+}

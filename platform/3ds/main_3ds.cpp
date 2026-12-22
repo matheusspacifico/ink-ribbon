@@ -7,6 +7,8 @@
 //   re2.n64.us.1.1.z64   the ROM (any file name works the first time: the
 //                        platform finds it by hash and renames it)
 //   log.txt              this run's log; log.prev.txt is the run before
+//   status.txt           what the game is doing, once a second at first
+//                        (status_3ds.cpp); also on the touch screen
 //   settings.ini         the touch-screen menu's settings
 //   NULLGFX.TXT          if present, display lists are accepted and not
 //                        drawn: tells CPU problems from renderer problems
@@ -22,6 +24,7 @@
 #include "ultramodern/ultramodern.hpp"
 
 #include "re2.hpp"
+#include "status_3ds.hpp"
 
 extern "C" void recomp_entrypoint(uint8_t* rdram, recomp_context* ctx);
 gpr get_entrypoint_address();
@@ -83,12 +86,15 @@ void on_init(uint8_t* rdram, recomp_context*) {
     set_default_vi_mode(rdram);
     re2::start_audio_pacer(recomp3ds::audio_frames_remaining);
     fprintf(stderr, "[host] entering the game with 4 MiB of RDRAM\n");
+    status::note("entering the game");
+    status::game_started(rdram);
 }
 
 void on_thread_created(uint8_t* rdram, recomp_context* ctx) {
     OSThread* t = TO_PTR(OSThread, ultramodern::this_thread());
     fprintf(stderr, "[thread] game thread %d starting: priority %d, argument 0x%08" PRIX32 ", stack 0x%08" PRIX32 "\n",
             (int)t->id, (int)t->priority, (uint32_t)ctx->r4, (uint32_t)ctx->r29);
+    status::note("game thread %d starts, priority %d", (int)t->id, (int)t->priority);
 }
 
 // Names for the platform's per-thread load report (docs/ROM_NOTES.md,
@@ -123,6 +129,7 @@ const recomp3ds::MenuDefault MENU_DEFAULTS[] = { { "log_level", 2 } };
 extern "C" void __real_osAiSetNextBuffer_recomp(uint8_t* rdram, recomp_context* ctx);
 extern "C" void __wrap_osAiSetNextBuffer_recomp(uint8_t* rdram, recomp_context* ctx) {
     uint32_t bytes = (uint32_t)ctx->r5;
+    status::audio_buffer(TO_PTR(int16_t, (int32_t)ctx->r4), bytes / 2);
     __real_osAiSetNextBuffer_recomp(rdram, ctx);
     re2::audio_buffer_received(bytes / 4);
 }
@@ -137,6 +144,8 @@ int main() {
     // 3dslink's network console and log.txt would stay empty; and on an Old
     // 3DS it switches the wireless off right after. Always log to the card.
     __3dslink_host.s_addr = 0;
+    status::start();
+    status::note("ink-ribbon %s", INK_RIBBON_BUILD_ID);
     remove("sdmc:/3ds/ink-ribbon/log.prev.txt");
     rename("sdmc:/3ds/ink-ribbon/log.txt", "sdmc:/3ds/ink-ribbon/log.prev.txt");
 
@@ -182,5 +191,6 @@ int main() {
     desc.render.game_name = "ink-ribbon " INK_RIBBON_BUILD_ID;
     desc.null_renderer = access("sdmc:/3ds/ink-ribbon/NULLGFX.TXT", F_OK) == 0;
 
+    status::note("starting the platform, %s renderer", desc.null_renderer ? "null" : "real");
     return recomp3ds::run(desc);
 }

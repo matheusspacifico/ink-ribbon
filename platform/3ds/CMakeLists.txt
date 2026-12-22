@@ -40,6 +40,10 @@ target_compile_options(RecompiledFuncs PRIVATE
     $<$<COMPILE_LANGUAGE:C>:-Wno-error=implicit-function-declaration>
     -include "${ROOT}/src/include/re2_host.h")
 
+# Off once the port runs: a few percent more code and time per call.
+option(RE2_TRACE "Keep the running function's name for the bring-up report" ON)
+target_compile_definitions(RecompiledFuncs PRIVATE RE2_TRACE=$<BOOL:${RE2_TRACE}>)
+
 # The recompiled RSP microcode, on librecomp's scalar vector unit (the
 # ARM11 has no NEON).
 file(GLOB RSP_SOURCES CONFIGURE_DEPENDS "${GENERATED}/rsp/*.cpp")
@@ -53,6 +57,7 @@ execute_process(COMMAND git describe --always --dirty WORKING_DIRECTORY "${ROOT}
 
 add_executable(ink-ribbon
     main_3ds.cpp
+    status_3ds.cpp
     "${ROOT}/src/game/audio.cpp"
     "${ROOT}/src/game/boot.cpp"
     "${ROOT}/src/game/os.cpp"

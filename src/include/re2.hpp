@@ -19,6 +19,13 @@ namespace re2 {
 
     // rsp.cpp
     RspUcodeFunc* get_rsp_microcode(const OSTask* task);
+    // RSP tasks the game has started, by kind, and the microcode running now
+    // (null if none).
+    struct TaskCounts {
+        uint32_t display_lists, audio, movie;
+        const char* running;
+    };
+    TaskCounts task_counts();
     // How many times each recompiled microcode has run, to stdout.
     void print_rsp_counts();
 
