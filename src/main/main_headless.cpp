@@ -10,6 +10,7 @@
 #include <atomic>
 #include <cinttypes>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <mutex>
 
@@ -65,6 +66,9 @@ uint32_t audio_rate = 22050;
 double audio_frames_waiting = 0.0;
 uint32_t audio_last_ms = 0;
 std::atomic<uint64_t> audio_buffers{ 0 };
+// The loudest sample so far, and when the first one that is not 0 came.
+std::atomic<int> audio_peak{ 0 };
+std::atomic<uint32_t> audio_first_sound_ms{ 0 };
 
 void audio_consume() { // audio_mutex held
     uint32_t now = re2::now_ms();
@@ -74,7 +78,16 @@ void audio_consume() { // audio_mutex held
     }
     audio_last_ms = now;
 }
-void queue_samples(int16_t*, size_t sample_count) {
+void queue_samples(int16_t* samples, size_t sample_count) {
+    for (size_t i = 0; i < sample_count; i++) {
+        int level = std::abs((int)samples[i]);
+        if (level > audio_peak) {
+            if (audio_peak == 0) {
+                audio_first_sound_ms = re2::now_ms();
+            }
+            audio_peak = level;
+        }
+    }
     re2::audio_buffer_received(sample_count / 2);
     ++audio_buffers;
     std::lock_guard lock{ audio_mutex };
@@ -93,7 +106,8 @@ void set_frequency(uint32_t freq) {
     re2::audio_set_rate(freq);
 }
 void audio_report() {
-    printf("[audio] %" PRIu64 " buffers queued by the game\n", audio_buffers.load());
+    printf("[audio] %" PRIu64 " buffers queued by the game, peak %d, first sound at %" PRIu32 " ms\n",
+           audio_buffers.load(), audio_peak.load(), audio_first_sound_ms.load());
 }
 
 void poll_input() {}

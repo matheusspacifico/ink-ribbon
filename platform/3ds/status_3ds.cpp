@@ -67,6 +67,19 @@ void describe_threads(uint8_t* rdram, char* out, size_t size) {
     }
 }
 
+// Runs and times of each recompiled microcode.
+void describe_microcodes(char* out, size_t size) {
+    re2::MicrocodeTime times[8];
+    size_t n = re2::microcode_times(times, 8);
+    size_t used = 0;
+    out[0] = '\0';
+    for (size_t i = 0; i < n && used + 80 < size; i++) {
+        unsigned average = times[i].average_us / 100, max = times[i].max_us / 100;
+        used += (size_t)snprintf(out + used, size - used, "| %s %lu runs, average %u.%u ms, max %u.%u ms ",
+            times[i].name, (unsigned long)times[i].runs, average / 10, average % 10, max / 10, max % 10);
+    }
+}
+
 void reporter(void*) {
     uint32_t last_vi = 0, last_switches = 0, last_lists = 0;
     for (int tick = 1;; tick++) {
@@ -104,15 +117,20 @@ void reporter(void*) {
         if (tick <= 20 || tick % 5 == 0) {
             char line[480];
             snprintf(line, sizeof(line),
-                "vi %lu (+%lu) switches +%lu events %lu dropped %lu | lists %lu (+%lu) audio tasks %lu movie tasks %lu "
+                "vi %lu (+%lu) switches +%lu events %lu dropped %lu | lists %lu (+%lu) audio tasks %lu movie tasks %lu waits %lu "
                 "microcode %s | buffers %lu peak %lu queued %u | in %s | %s| log.txt %ld",
                 (unsigned long)vi, (unsigned long)(vi - last_vi), (unsigned long)(switches - last_switches),
                 (unsigned long)ultramodern_dbg_counts[0], (unsigned long)ultramodern_dbg_counts[1],
                 (unsigned long)tasks.display_lists, (unsigned long)(tasks.display_lists - last_lists),
-                (unsigned long)tasks.audio, (unsigned long)tasks.movie, tasks.running ? tasks.running : "-",
+                (unsigned long)tasks.audio, (unsigned long)tasks.movie,
+                (unsigned long)tasks.movie_waits, tasks.running ? tasks.running : "-",
                 (unsigned long)audio_buffers.load(), (unsigned long)audio_peak.load(),
                 (unsigned)recomp3ds::audio_frames_queued(), function ? function : "-", threads, log_size());
             write_line(line);
+            describe_microcodes(line, sizeof(line));
+            if (line[0] != '\0') {
+                write_line(line);
+            }
             // And have the platform's log written out to the card itself.
             recomp3ds::log_sync();
         }

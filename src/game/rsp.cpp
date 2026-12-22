@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <chrono>
+#include <thread>
 
 #include "librecomp/addresses.hpp"
 #include "librecomp/rsp.hpp"
@@ -30,6 +32,9 @@ struct Microcode {
     RspUcodeFunc* func;
     const char* name;
     std::atomic<uint64_t> runs{ 0 };
+    // Written by the SP task thread only. The total wraps after 71 minutes
+    // inside one microcode.
+    std::atomic<uint32_t> finished{ 0 }, total_us{ 0 }, max_us{ 0 };
 };
 
 Microcode microcodes[] = {
@@ -65,6 +70,14 @@ uint8_t dmem_after_last_task[0x1000];
 // them out of the repository.
 const char* dump_dir = nullptr;
 uint64_t dump_run = 0;
+
+// Diagnostic: RE2_RSP_DELAY=<movie ms>[:<audio ms>] makes every movie/image
+// task (and every audio task) take that much longer, to see on the PC what
+// the game does on a host as slow as the Old 3DS. The wait comes before the
+// microcode runs, so that a game that does not wait for the task and reuses
+// its input shows up as a wrong picture.
+int movie_delay_ms = 0;
+int audio_delay_ms = 0;
 
 void dump_range(uint8_t* rdram, const char* task, const char* what, uint32_t addr, uint32_t size) {
     char path[512];
@@ -129,8 +142,18 @@ RspExitReason run_microcode(uint8_t* rdram, uint32_t ucode_addr) {
     }
 
     running.store(current);
+    uint32_t start = re2::timer_start();
+    if (int delay = current->type == M_AUDTASK ? audio_delay_ms : movie_delay_ms) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(delay));
+    }
     RspExitReason reason = current->func(rdram, ucode_addr);
+    uint32_t us = re2::timer_elapsed_us(start);
     running.store(nullptr);
+    current->total_us += us;
+    if (us > current->max_us) {
+        current->max_us = us;
+    }
+    ++current->finished;
 
     if (dump_dir != nullptr && n == dump_run) {
         dump_task(rdram, current->name, args);
@@ -152,6 +175,9 @@ RspUcodeFunc* re2::get_rsp_microcode(const OSTask* task) {
                 dump_dir = colon + 1;
             }
         }
+        if (const char* env = getenv("RE2_RSP_DELAY")) {
+            sscanf(env, "%d:%d", &movie_delay_ms, &audio_delay_ms);
+        }
     }
     current = find_microcode(task->t.ucode);
     if (current == nullptr) {
@@ -163,18 +189,33 @@ RspUcodeFunc* re2::get_rsp_microcode(const OSTask* task) {
 }
 
 namespace {
-std::atomic<uint32_t> display_lists{ 0 }, audio_tasks{ 0 }, movie_tasks{ 0 };
+std::atomic<uint32_t> display_lists{ 0 }, audio_tasks{ 0 }, movie_tasks{ 0 }, movie_waits{ 0 };
 }
 
 re2::TaskCounts re2::task_counts() {
     const Microcode* m = running.load();
-    return { display_lists.load(), audio_tasks.load(), movie_tasks.load(), m != nullptr ? m->name : nullptr };
+    return { display_lists.load(), audio_tasks.load(), movie_tasks.load(), m != nullptr ? m->name : nullptr,
+             movie_waits.load() };
+}
+
+size_t re2::microcode_times(MicrocodeTime* out, size_t max) {
+    size_t n = 0;
+    for (const Microcode& m : microcodes) {
+        uint32_t runs = m.finished.load();
+        if (runs != 0 && n < max) {
+            out[n++] = { m.name, runs, m.total_us.load() / runs, m.max_us.load() };
+        }
+    }
+    return n;
 }
 
 void re2::print_rsp_counts() {
     for (const Microcode& m : microcodes) {
-        printf("[rsp] %-22s 0x%08" PRIX32 ": %" PRIu64 " runs\n", m.name, m.text, m.runs.load());
+        uint32_t finished = m.finished.load();
+        printf("[rsp] %-22s 0x%08" PRIX32 ": %" PRIu64 " runs, average %" PRIu32 " us, max %" PRIu32 " us\n",
+               m.name, m.text, m.runs.load(), finished ? m.total_us.load() / finished : 0, m.max_us.load());
     }
+    printf("[rsp] the movie waited for a task on %" PRIu32 " retraces\n", movie_waits.load());
     if (const Microcode* m = running.load()) {
         printf("[rsp] the SP task thread is inside %s and has not returned\n", m->name);
     }
@@ -215,6 +256,19 @@ extern "C" void re2_osSpTaskStartGo(uint8_t* rdram, void* ctx_) {
     *copy = *task;
     copy->t.type = M_VIDTASK;
     ultramodern::submit_rsp_task(rdram, copy_);
+}
+
+// Hook at the start of 0x8009F60C, the movie's state machine, which the
+// scheduler thread runs on every retrace. The flag at 0x801344F4 is set when
+// a movie task is queued and cleared by the scheduler itself on the task's
+// SP-done message, so the state machine must return to let that happen.
+extern "C" int re2_movie_task_pending(uint8_t* rdram) {
+    constexpr int32_t TASK_FLAG = (int32_t)0x801344F4;
+    if (MEM_W(0, TASK_FLAG) == 0) {
+        return 0;
+    }
+    movie_waits++;
+    return 1;
 }
 
 // Hook in the scheduler loop, just after its osRecvMesg: the message is in

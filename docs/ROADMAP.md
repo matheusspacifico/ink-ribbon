@@ -83,10 +83,12 @@ yet seen on a real GPU.
 - [x] Add rt64-3ds; replicate Tooie3D's build for this game
       (`tools/build_3ds.sh`; the `cia` target is left for Phase 5).
 - [ ] ROM streaming from `sdmc:/3ds/ink-ribbon/`, checked by hash. Built;
-      the read path is proven on the PC (`--stream`), not yet on the console.
+      works on the console as far as the intro movie.
 - [ ] First run on the console with the null renderer: the game's threads
       start, the ROM streams, the audio task and movie tasks run. Gives the
       cost of the recompiled MusyX and movie microcode on the ARM11.
+      The first run got as far as the intro movie and hung on a late movie
+      task; fixed and tested on the PC with added delays, to be run again.
 - [ ] rt64-3ds patches for this game: gather the four display lists of a
       frame, follow `G_LOAD_UCODE`, draw `G_BG_COPY` and `G_BG_1CYC`
       (ARCHITECTURE.md, "What differs for this game").

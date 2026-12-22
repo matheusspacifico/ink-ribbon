@@ -23,6 +23,10 @@ void re2_hook_boot_rom_read(uint8_t* rdram, void* ctx);
 /* Called at the top of each busy-wait loop (see the recompiler config). */
 void re2_spin_wait(uint8_t* rdram, void* ctx);
 
+/* Whether an RSP task of the movie player has been queued and has not
+ * finished. Checked before each step of the movie's state machine. */
+int re2_movie_task_pending(uint8_t* rdram);
+
 /* Host versions of four libultra thread functions (src/game/os.cpp). They
  * are "ignored" in the recompiler config, so the game calls them with the
  * recompiled-function signature and MIPS argument registers. */

@@ -29,6 +29,13 @@ uint32_t re2::now_ms() {
         std::chrono::steady_clock::now() - start).count();
 }
 
+uint32_t re2::timer_start() {
+    return (uint32_t)std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+uint32_t re2::timer_elapsed_us(uint32_t start) { return timer_start() - start; }
+
 namespace {
 
 // XXH3-64 of the 64 MiB big-endian cartridge image (the file whose SHA-1 is

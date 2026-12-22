@@ -197,9 +197,17 @@ func = "func_8009EF50"
 before_vram = 0x8009F29C # waits for the RSP task it queued (flag at 0x801344F4)
 text = "re2_spin_wait(rdram, ctx);"
 
+# The movie's state machine, run by the scheduler thread on every retrace.
+# While the movie's RSP task has not finished, skip the retrace and leave the
+# state as it is (docs/ROM_NOTES.md, "How a movie is driven").
 [[patches.hook]]
 func = "func_8009F60C"
-before_vram = 0x8009F66C # same flag
+before_vram = 0x8009F60C
+text = "if (re2_movie_task_pending(rdram)) return;"
+
+[[patches.hook]]
+func = "func_8009F60C"
+before_vram = 0x8009F66C # same flag; never waits now, because of the hook above
 text = "re2_spin_wait(rdram, ctx);"
 
 [[patches.hook]]

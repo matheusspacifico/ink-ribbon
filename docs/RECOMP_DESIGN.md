@@ -363,6 +363,20 @@ hooks rather than a general mechanism:
   `tools/find_spin_loops.py` lists such loops and fails when one has no
   hook; run it after any change to the split.
 
+One of the ten cannot be helped by letting other threads run:
+`0x8009F66C`, in the movie's state machine, spins on the scheduler thread
+for something only that thread does. A hook at the start of the state
+machine (`re2_movie_task_pending`, `src/game/rsp.cpp`) returns while a
+movie task is queued or running, so the same state is tried again on the
+next retrace. Checking in every state and not only in the one with the
+loop matters, because a late "fill" otherwise makes the game lose the next
+decode (ROM_NOTES, "How a movie is driven"). A late task thus slows the
+movie down by whole retraces and drops nothing: with 8, 20 and 40 ms added
+to each task all 261 frames of the intro are decoded, with the same content
+as without (compared by hash at 0, 8 and 20 ms). A frame takes 4 retraces
+on time and 6 if both tasks take between one and two. The sound keeps its
+own pace, so a slowed movie drifts from it.
+
 A loop that polls through a call or is longer than the tool's window will
 not be found this way; the per-thread stack dump of the headless build
 shows such a thread as running, not blocked. The tenth loop (the end of a

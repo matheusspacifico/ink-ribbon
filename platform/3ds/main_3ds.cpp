@@ -39,6 +39,14 @@ uint32_t re2::now_ms() {
     return (uint32_t)(svcGetSystemTick() >> 10) / 262u;
 }
 
+// A 256th of the system tick runs at 1047312 Hz: a microsecond less 1/22.
+uint32_t re2::timer_start() { return (uint32_t)(svcGetSystemTick() >> 8); }
+
+uint32_t re2::timer_elapsed_us(uint32_t start) {
+    uint32_t t = timer_start() - start;
+    return t - t / 22;
+}
+
 namespace {
 
 // XXH3-64 of the 64 MiB big-endian cartridge image, as in src/main/host.cpp.
@@ -171,7 +179,11 @@ int main() {
     desc.project_version = recomp::Version{ 0, 0, 1 };
 
     desc.rsp.get_rsp_microcode = re2::get_rsp_microcode;
-    desc.register_overlays = re2::register_overlays;
+    // The platform's last call here before it hashes the ROM.
+    desc.register_overlays = [] {
+        re2::register_overlays();
+        status::note("checking the ROM's hash");
+    };
     desc.get_game_thread_name = game_thread_name;
 
     // 64 MiB never fits beside the rest, on any console.

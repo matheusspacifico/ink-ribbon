@@ -156,6 +156,11 @@ was found when the PC build stopped in it:
 The first was found because the PC build stopped there with one thread
 spinning; without preemption such a loop never ends.
 
+The two loops on `0x801344F4` are not alike. `0x8009F29C` runs in
+`0x80031298`'s thread, not the scheduler's, so it may wait as long as it
+likes (tried with 60 ms per task). `0x8009F66C` runs on the scheduler
+thread, which is the one that clears the flag: see "How a movie is driven".
+
 The boot segment stays resident: main and the overlays call its libultra and
 zlib functions directly (for example `jal 0x80001180` from main).
 
@@ -582,11 +587,25 @@ and overlay 2's `0x8018152C`):
 - When the scheduler gets the SP-done message for such a task it calls
   `0x8009F834`, which sends a message to queue `0x801344DC` (the movie
   player in thread 2 waits on it) if the flag is 1 and clears the flag.
-- One state of `0x8009F60C` waits for that flag in a loop *on the
-  scheduler thread itself*, the thread that would clear it. That only
-  ends if the task finished before the retrace; on the console it always
-  has. A host that takes longer than a frame over one of these tasks
-  hangs here.
+- The states of a movie frame, one retrace each when nothing is late:
+  1 waits for the decode and queues "fill double buffer" (flag 4);
+  2 swaps the framebuffers; 3 does nothing during playback; 4 queues the
+  next "decode video frame" (flag 1) if thread 2 has one ready (word at
+  `0x801344D0`).
+- State 1 waits for the flag in a loop (`0x8009F66C`) *on the scheduler
+  thread itself*, the thread that would clear it. That only ends if the
+  task finished before the retrace; on the N64 it always has. A host that
+  takes longer than a frame over the decode hangs here, as the first run
+  on an Old 3DS did.
+- States 2 and 4 do not look at the flag, though state 4 needs the fill to
+  be over: there is one slot for a queued task (`0x8006C044` stores the
+  task at `0x80112778` and its state at `0x8011277C`), so queueing the
+  decode during the fill overwrites both the slot and the flag, and the
+  fill's SP-done message is then taken for the decode's. Seen on the PC
+  with 60 ms added to every task and only state 1 made to wait: 260 fills
+  but 4 decodes.
+- The host therefore checks the flag before every state (RECOMP_DESIGN,
+  section 7).
 - Thread 2 (`0x8018152C`) reads and decodes the stream and follows the
   state word; it ends in the loop at `0x8018184C` above.
 
