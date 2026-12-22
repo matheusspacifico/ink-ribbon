@@ -86,11 +86,29 @@ void describe_microcodes(char* out, size_t size) {
     }
 }
 
+// How long the program has been open, at the right of the row with its name
+// (the settings menu leaves that row alone): the times in status.txt. The
+// cursor is put back, because the platform's boot messages follow it.
+void show_clock(bool game_running) {
+    unsigned seconds = (unsigned)((re2::now_ms() - start_ms) / 1000);
+    recomp3ds::screen_printf("\x1b[s\x1b[1;34H%3u:%02u\x1b[u", seconds / 60, seconds % 60);
+    if (!game_running) {
+        // The main thread writes the screen's cache out only once the game
+        // runs; until then it is hashing the ROM.
+        u16 w = 0, h = 0;
+        if (u8* fb = gfxGetFramebuffer(GFX_BOTTOM, GFX_LEFT, &w, &h)) {
+            svcFlushProcessDataCache(CUR_PROCESS_HANDLE, (u32)fb,
+                (u32)w * h * gspGetBytesPerPixel(gfxGetScreenFormat(GFX_BOTTOM)));
+        }
+    }
+}
+
 void reporter(void*) {
     uint32_t last_vi = 0, last_switches = 0, last_lists = 0;
     for (int tick = 1;; tick++) {
         svcSleepThread(1000000000ll);
         uint8_t* rdram = game_rdram.load();
+        show_clock(rdram != nullptr);
         if (rdram == nullptr) {
             if (tick % 5 == 0) {
                 char line[80];
