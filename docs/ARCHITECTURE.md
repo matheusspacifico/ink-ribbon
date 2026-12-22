@@ -264,8 +264,9 @@ same console and renderer, build `a0e3945`):
   Tried with build `1e1c99e`, below.
 
 With preemption on (`audio_mode=2`, `dbg_preempt_audio_ms=1000`; same console
-and renderer, build `1e1c99e`, 384 s of the title loop, which plays the intro
-three times; `4c419c8` ran 205 s with the same results):
+and renderer, build `1e1c99e`, 384 s without input: three movies and, before
+the third, some 25 s with a room overlay; `4c419c8` ran 205 s with the same
+results):
 
 - There is sound, crackling during the intro. `73b307a`, without the
   `__osDisableInt` patch, was silent with these settings.
@@ -277,7 +278,8 @@ three times; `4c419c8` ran 205 s with the same results):
   runs dry. The main thread takes 65 to 90% of core 1 there.
 - With sound, MusyX takes 104 to 178 ms per task and gets 5 to 8 runs a
   second instead of 30; the movie shows 4 to 7 frames a second instead of 15.
-  Outside the movies it takes 3 to 17 ms and keeps its 30 runs.
+  Outside the movies it takes 3 to 17 ms and keeps its 30 runs, 12 to 17 of
+  them with the room overlay. The first room of a new game is not measured.
 
 ## What is known about the game
 

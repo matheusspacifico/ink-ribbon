@@ -680,7 +680,11 @@ intro movie from 11 s to 32 s (272 "decode video frame" and 270 "fill
 double buffer" tasks, no display lists); four display lists per frame
 again until 64 s, then two per frame; resize tasks at 74 s; at 86 s
 overlay 2 is loaded again and a second movie starts. MusyX runs once per
-retrace pair throughout (about 30 tasks per second).
+retrace pair throughout (about 30 tasks per second). The loop goes on by
+itself: on its third pass, between the second and the third movie, overlay
+table entry 39 is mapped (the overlay of the first room, below slot C) for
+some 25 s, on the PC and on the console. Probably a demo of the game
+**(verify)**.
 
 The video data itself: several large files in the file table begin with
 `00 00 01 B3`, the MPEG-1/2 sequence header start code, followed by size
