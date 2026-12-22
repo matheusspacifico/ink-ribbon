@@ -200,6 +200,59 @@ All in `sdmc:/3ds/ink-ribbon/`:
 | `RECOMPRSP.TXT` | if a file of this name exists, movies and pictures use the recompiled microcode instead of the native versions: about 120 ms per task |
 | `NULLGFX.TXT` | if a file of this name exists, display lists are accepted and not drawn. For telling a CPU problem from a renderer problem |
 
+### Sending builds and fetching logs
+
+`tools/console.py` does both. Put the console's address in `.3ds.local`
+(ignored by git) or in `$RE2_3DS_IP`, as `address` or `address:ftp port`; the
+port defaults to 5000, ftpd's. Every command waits up to 300 s for the console
+(`--wait S`, before the command's name), so it can be started first.
+
+```sh
+tools/console.py send        # build/3ds/ink-ribbon.3dsx, which then starts
+tools/console.py fetch       # the logs -> logs/<build id>/
+tools/console.py show        # the files on the card and the settings
+tools/console.py set settings.ini audio_mode=2 dbg_preempt_audio_ms=1000
+tools/console.py set NULLGFX.TXT         # or RECOMPRSP.TXT
+tools/console.py unset NULLGFX.TXT       # or RECOMPRSP.TXT, settings.ini
+# A whole test, started once:
+tools/console.py --wait 3600 send && sleep 20 && tools/console.py --wait 7200 fetch
+```
+
+On the console, with ftpd installed in the HOME Menu:
+
+1. Homebrew Launcher, **Y**: receives the build and starts it. The time since
+   then is at the top right of the touch screen.
+2. **HOME**, **X**: quits, back to the Homebrew Launcher.
+3. **HOME**, open **ftpd**: the logs are fetched.
+4. **START** in ftpd: back to the HOME Menu, for the next build.
+
+`send` needs the launcher, the other commands need ftpd.
+
+- `set settings.ini` replaces the whole file and prints what it was.
+- `fetch` takes the build id from the first lines of the logs themselves and
+  compares it with the build sent last (or `--expect ID`). A second run of the
+  same build becomes `log-2.txt` and `status-2.txt`; no file is ever replaced.
+  `log.prev.txt` is filed as the `log.txt` of its own build, unless we have it.
+- It ends with `ok:` and status 0 only for new logs of the expected build.
+  Otherwise it says `MISSING`, `EMPTY`, `NO BUILD ID` (1), `OTHER BUILD`,
+  `MIXED` (2) or `NOTHING NEW` (3).
+- "complete up to the exit" does not exclude a crash on the way out, which
+  comes after the log's last line. Only the console's screen shows that.
+- The script writes and deletes nothing on the card but the three settings
+  files and `ink-ribbon.3dsx`.
+
+**Do not download logs with Windows Explorer.** It keeps FTP files in the
+Internet cache (`%LOCALAPPDATA%\Microsoft\Windows\INetCache\IE`) and hands out
+that copy again without asking the server. On 2026-12-22 it returned the logs
+of `a0e3945`, cached at 13:10, for the rest of the day, while the card already
+had those of `c6114ee` and `73b307a`; the hashes of the cached files and the
+downloads are the same.
+
+Why not `3dslink`: the launcher stores what it receives at `sdmc:/3ds/` plus
+the name it is given, and `3dslink` only gives a bare file name. That leaves a
+second copy, `sdmc:/3ds/ink-ribbon.3dsx`, and an old one in the directory.
+`console.py` speaks the same protocol and gives the name with its directory.
+
 ## Size of the code on the 3DS
 
 ```sh
@@ -215,15 +268,11 @@ installed. It needs a checkout of rt64-3ds for the patches that make
 
 ## Testing
 
-- **Real hardware (authoritative):** Old 3DS XL with Luma3DS. Open the
-  Homebrew Launcher, press Y to wait for a network transfer, then from the PC:
-
-  ```sh
-  3dslink -a <3ds-ip-address> build/ink-ribbon.3dsx
-  ```
-
-  Under WSL2 the automatic discovery broadcast does not reach the LAN, so
-  always pass `-a`. Receiving stdout back from the console (`3dslink -s`)
+- **Real hardware (authoritative):** Old 3DS XL with Luma3DS, with
+  `tools/console.py` ("Sending builds and fetching logs" above). For other
+  programs, such as the smoke test: Homebrew Launcher, Y, then
+  `3dslink -a <3ds-ip-address> <file>.3dsx`. Under WSL2 the automatic
+  discovery broadcast does not reach the LAN, so always pass `-a`. Receiving stdout back from the console (`3dslink -s`)
   needs inbound connections to WSL, which requires mirrored networking mode
   or a Windows port forward.
 - **Smoke test:** `tools/hello3ds/build.sh` builds
@@ -232,9 +281,8 @@ installed. It needs a checkout of rt64-3ds for the patches that make
   the `3dslink` path after any environment change.
 - **Log file:** anything using `platform/3ds/log.c` writes
   `sdmc:/3ds/ink-ribbon/log.txt` and keeps the previous run as
-  `log.prev.txt`. Copy them off with FTPD into `logs/` in the repository
-  (git-ignored) to have them analysed. Lines are flushed one by one, so do
-  not log from per-frame code.
+  `log.prev.txt`. `tools/console.py fetch` copies the logs into `logs/`
+  (git-ignored). Lines are flushed one by one, so do not log from per-frame code.
 - **Crash dumps:** enable Luma3DS exception handlers (hold Select on boot);
   dumps land in `sdmc:/luma/dumps/arm11/` and can be decoded against the ELF.
 - **Emulator (fast iteration only):** Azahar, installed on the Windows side.
