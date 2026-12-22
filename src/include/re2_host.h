@@ -30,11 +30,12 @@ int re2_movie_task_pending(uint8_t* rdram);
  * frame; `which` is 0 or 1 for the first or second comparison. */
 void re2_movie_sound_check(uint8_t* rdram, void* ctx, int which);
 
-/* Host versions of four libultra thread functions (src/game/os.cpp). They
+/* Host versions of five libultra thread functions (src/game/os.cpp). They
  * are "ignored" in the recompiler config, so the game calls them with the
  * recompiled-function signature and MIPS argument registers. */
 void re2_osYieldThread(uint8_t* rdram, void* ctx);
 void re2_osStartThread(uint8_t* rdram, void* ctx);
+void re2_osCreateThread(uint8_t* rdram, void* ctx);
 void re2_osStopThread(uint8_t* rdram, void* ctx);
 void re2_osSetThreadPri(uint8_t* rdram, void* ctx);
 /* Host version of osSpTaskStartGo (src/game/rsp.cpp), same convention. */

@@ -494,6 +494,11 @@ MusyX, first-generation task layout.
   mupen64plus-rsp-hle uses to select its MusyX v1 implementation
   (`hle.c`, `try_audio_task_detection`; that source lists this game).
 - A string `N64 RSP mixer V1.1` is at `0x800BA688`.
+- One task mixes 3 or 4 blocks of 192 samples (the task's `data_size` is
+  their number). Each block's description at `data_ptr` starts with the
+  number of voices as a halfword; descriptions are 0xA10 bytes apart (0x10
+  plus 32 voices of 0x50). Counted on the PC: no voices in the opening
+  screens, 10 to 20 in the intro movie, 24 to 28 in the first room.
 - The driver thread (thread 0, entry `0x800A2560`, priority 122) is driven
   purely by the AI interrupt: it calls `osAiSetNextBuffer` with a fixed
   0x300 bytes (192 stereo frames), waits on queue `0x80143E60` for the

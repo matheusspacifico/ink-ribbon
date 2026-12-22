@@ -225,8 +225,34 @@ on core 1, RSP tasks on core 0. Times are by the clock.
   time.
 - Hashing the ROM takes about 45 s of the 47 s before the game starts.
 
-Since then the three image tasks in the table have native versions
-(RECOMP_DESIGN section 5). Their times on the console are not measured yet.
+With native versions of the three image tasks (RECOMP_DESIGN section 5;
+same console and renderer, build `a0e3945`):
+
+| | Average | Longest |
+| --- | --- | --- |
+| "decode video frame" | 3.3 ms | 3.5 ms |
+| "fill double buffer" | 2.1 ms | 2.3 ms |
+| "resize" | 7.4 to 11 ms | 15.1 ms |
+| MusyX, nothing playing | 5.3 ms | 8.4 ms |
+| MusyX, during the intro's sound | 133 ms | 266 ms |
+
+- The hashes of the tasks' output in the log are the PC's.
+- The intro now takes 44 s instead of 90 (18 on the PC, from the fourth
+  decode to the 256th). Before its sound starts it runs at 75% of full
+  speed, after that at a third.
+- **MusyX is the limit now.** The 5 ms measured first were silence. Its time
+  grows with the voices playing: counted on the PC, the intro has 10 to 20
+  and the first room about 25. That is about 2.3 ms per voice and block of
+  192 samples, or 3250 cycles per sample, so the intro needs four times and
+  the first room some seven times what core 0 has. No scheduling change can
+  help; the microcode has to become native code as well.
+- **Preemption is the likely reason for the rest (verify).** In the part of
+  the intro without sound MusyX takes 5 ms and core 1 is idle 40% of the
+  time, but the audio output still runs dry about 8 times a second and
+  frames take 88 ms instead of 67. The main thread decodes MPEG for some 50
+  ms without entering the runtime, and preemption is off, so neither the
+  audio thread nor the scheduler, which steps the movie, can run meanwhile.
+  To try: `audio_mode=2` and `dbg_preempt_audio_ms=1000` in `settings.ini`.
 
 ## What is known about the game
 

@@ -21,6 +21,10 @@
 //     finds a thread at the head of its queue.
 //   - osStopThread on another thread is an assert.
 //   - osYieldThread is an assert.
+//   - osCreateThread on a thread that was created before leaves the old host
+//     thread parked for ever. The game re-creates threads 4 and 5 at every
+//     change of scene; the 3DS allows 32 host threads and the game ended in
+//     abort() after two movies.
 //
 // The versions below follow libultra's logic (ultralib src/os/startthread.c,
 // setthreadpri.c, stopthread.c, yieldthread.c) using ultramodern's public
@@ -70,6 +74,49 @@ void queue_remove(uint8_t* rdram, QueuePtr queue, ThreadPtr t) {
 }
 
 } // namespace
+
+extern "C" void osCreateThread_recomp(uint8_t* rdram, recomp_context* ctx);
+
+extern "C" void re2_osCreateThread(uint8_t* rdram, void* ctx_) {
+    // Every thread structure used so far, and the host thread that was made
+    // for it. The structure's own pointer alone is not enough: the first time
+    // the memory holds whatever the game left there. The runtime clears it
+    // when a thread ends by itself. Game threads run one at a time, so no lock.
+    struct Known {
+        ThreadPtr thread;
+        UltraThreadContext* context;
+    };
+    static Known known[ThreadList::MAX];
+    static int count = 0;
+
+    recomp_context* ctx = (recomp_context*)ctx_;
+    ThreadPtr t_ = (ThreadPtr)ctx->r4;
+    OSThread* t = TO_PTR(OSThread, t_);
+    Known* entry = nullptr;
+    for (int i = 0; i < count; i++) {
+        if (known[i].thread == t_) {
+            entry = &known[i];
+        }
+    }
+    if (entry == nullptr) {
+        assert(count < ThreadList::MAX);
+        entry = &known[count++];
+        *entry = { t_, nullptr };
+    }
+
+    if (entry->context != nullptr && t->context == entry->context && t_ != ultramodern::this_thread()) {
+        // On the N64 the old thread is simply forgotten. Here it is taken off
+        // its queue and woken: it finds that it is no longer the structure's
+        // thread, and unwinds and ends (ultramodern, wait_for_resumed).
+        if (t->queue != NULLPTR) {
+            queue_remove(rdram, t->queue, t_);
+        }
+        t->state = OSThreadState::STOPPED; // or osDestroyThread looks for its queue
+        osDestroyThread(rdram, t_);
+    }
+    osCreateThread_recomp(rdram, ctx);
+    entry->context = t->context;
+}
 
 extern "C" void re2_osStartThread(uint8_t* rdram, void* ctx_) {
     recomp_context* ctx = (recomp_context*)ctx_;

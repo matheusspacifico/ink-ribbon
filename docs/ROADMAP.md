@@ -90,8 +90,10 @@ yet seen on a real GPU.
       Runs through the opening, two movies and what is between them; the
       costs are in ARCHITECTURE.md, "Measured on the Old 3DS".
 - [ ] Movies at full speed: with recompiled microcode they ran at about a
-      quarter of it. Their tasks now have native versions, equal byte for
-      byte on the PC; to be measured on the console.
+      quarter of it. Their tasks now have native versions and take 5.4 ms
+      per frame instead of 236. What is left is MusyX, whose cost with sound
+      playing is far beyond the console (ARCHITECTURE.md, "Measured on the
+      Old 3DS"), and probably preemption.
 - [ ] rt64-3ds patches for this game: gather the four display lists of a
       frame, follow `G_LOAD_UCODE`, draw `G_BG_COPY` and `G_BG_1CYC`
       (ARCHITECTURE.md, "What differs for this game").

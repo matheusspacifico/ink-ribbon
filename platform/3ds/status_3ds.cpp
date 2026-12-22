@@ -119,16 +119,19 @@ void reporter(void*) {
         }
         if (tick <= 20 || tick % 5 == 0) {
             char line[480];
+            unsigned host_threads = 0, thread_limit = 0;
+            recomp3ds::thread_budget(&host_threads, &thread_limit);
             snprintf(line, sizeof(line),
                 "vi %lu (+%lu) switches +%lu events %lu dropped %lu | lists %lu (+%lu) audio tasks %lu movie tasks %lu waits %lu "
-                "microcode %s | buffers %lu peak %lu queued %u | in %s | %s| log.txt %ld",
+                "microcode %s | buffers %lu peak %lu queued %u | in %s | %s| host threads %u/%u | log.txt %ld",
                 (unsigned long)vi, (unsigned long)(vi - last_vi), (unsigned long)(switches - last_switches),
                 (unsigned long)ultramodern_dbg_counts[0], (unsigned long)ultramodern_dbg_counts[1],
                 (unsigned long)tasks.display_lists, (unsigned long)(tasks.display_lists - last_lists),
                 (unsigned long)tasks.audio, (unsigned long)tasks.movie,
                 (unsigned long)tasks.movie_waits, tasks.running ? tasks.running : "-",
                 (unsigned long)audio_buffers.load(), (unsigned long)audio_peak.load(),
-                (unsigned)recomp3ds::audio_frames_queued(), function ? function : "-", threads, log_size());
+                (unsigned)recomp3ds::audio_frames_queued(), function ? function : "-", threads,
+                host_threads, thread_limit, log_size());
             write_line(line);
             describe_microcodes(line, sizeof(line));
             if (line[0] != '\0') {

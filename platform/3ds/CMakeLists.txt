@@ -37,6 +37,9 @@ add_library(RecompiledFuncs STATIC ${FUNC_SOURCES} "${GENERATED}/funcs/lookup.cp
 target_include_directories(RecompiledFuncs PRIVATE "${GENERATED}/funcs" ${RECOMP_INCLUDES})
 target_compile_options(RecompiledFuncs PRIVATE
     -O2 -fno-strict-aliasing -w
+    # The runtime ends a game thread with a C++ exception thrown through these
+    # functions; without the tables that is abort().
+    -funwind-tables
     $<$<COMPILE_LANGUAGE:C>:-Wno-error=implicit-function-declaration>
     -include "${ROOT}/src/include/re2_host.h")
 

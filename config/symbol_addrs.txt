@@ -21,10 +21,11 @@ overlay_table = 0x80012150;
 // libultra 2.0I in the boot segment. Identified against the ultralib
 // source; see docs/ROM_NOTES.md, "libultra function map".
 //
-// Four of them carry a re2_ prefix instead of their libultra name:
-// osYieldThread, osStartThread, osStopThread and osSetThreadPri. A function
+// Five thread functions carry a re2_ prefix instead of their libultra name:
+// osCreateThread, osYieldThread, osStartThread, osStopThread and
+// osSetThreadPri. A function
 // with its libultra name is handed to the runtime's implementation by
-// N64Recomp, and the runtime's versions of these four do not cover what this
+// N64Recomp, and the runtime's versions of these five do not cover what this
 // game does with them (docs/RECOMP_DESIGN.md, section 6). Under the re2_
 // name they are listed as ignored in the recompiler config and implemented
 // in src/game/os.cpp. osSpTaskStartGo is renamed the same way for a
@@ -48,7 +49,7 @@ osContInit = 0x800068D0; // type:func
 __osContGetInitData = 0x80006A6C; // type:func
 __osPackRequestData = 0x80006B20; // type:func
 osCreateMesgQueue = 0x80006D30; // type:func
-osCreateThread = 0x80006D60; // type:func
+re2_osCreateThread = 0x80006D60; // type:func (libultra osCreateThread, see above)
 osDestroyThread = 0x80006E30; // type:func
 osDpGetCounters = 0x80006F00; // type:func
 osDpSetStatus = 0x80006F50; // type:func

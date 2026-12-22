@@ -47,6 +47,7 @@ ignored = [
     "boot_set_count",
     # libultra thread functions implemented on the host in src/game/os.cpp
     # instead of by the runtime (see the note in config/symbol_addrs.txt).
+    "re2_osCreateThread",
     "re2_osYieldThread",
     "re2_osStartThread",
     "re2_osStopThread",

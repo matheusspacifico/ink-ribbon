@@ -324,8 +324,8 @@ list (`N64Recomp/src/symbol_lists.cpp`) and calls `<name>_recomp` instead,
 which librecomp implements for the common ones. Three cases follow from
 that, and each named function falls into one:
 
-1. Implemented by librecomp (`osRecvMesg`, `osCreateThread`,
-   `osViSwapBuffer`, ...): nothing to do.
+1. Implemented by librecomp (`osRecvMesg`, `osViSwapBuffer`, ...): nothing
+   to do.
 2. Ignored by N64Recomp, called by game code, and either missing from
    librecomp or present only as a stub that aborts (`osPiRawStartDma`,
    which the boot loader uses to read main). librecomp owns the
@@ -353,9 +353,16 @@ There is a fourth case, found when the game first ran:
    another thread relies on a queue removal that only works for the head of
    a queue, and this game reprioritises other threads to switch between
    its main loops. `osStopThread` on another thread is an assert.
+   `osCreateThread` on a structure that already has a thread, which this
+   game does with threads 4 and 5 at changes of scene, leaves the old host
+   thread parked for ever. An Old 3DS allows 32 threads: the second long run
+   there ended in `abort()` when a new one could not be made. Our version
+   ends the old thread first, with the runtime's own mechanism, a C++
+   exception that unwinds the thread's stack; the 3DS build compiles the
+   recompiled C code with `-funwind-tables` for it (41 KiB).
 
-   The runtime owns those `_recomp` symbols, so the game's four functions
-   are named `re2_osYieldThread`, `re2_osStartThread`, `re2_osStopThread`
+   The runtime owns those `_recomp` symbols, so the game's five functions
+   are named `re2_osCreateThread`, `re2_osYieldThread`, `re2_osStartThread`, `re2_osStopThread`
    and `re2_osSetThreadPri` in `config/symbol_addrs.txt`, listed as
    `ignored` in the recompiler config, and implemented in
    `src/game/os.cpp` on top of ultramodern's public queue functions,
