@@ -9,7 +9,39 @@ the PICA200 cannot write depth from a texture.
 The picture is a texture of its own kind (TexDesc::picture). It is replaced when
 it changes, not kept beside the new one, and every fourth row is compared in
 every frame: the cache's usual checks would show a dark picture's change up to a
-second late. Each decode is logged with its time.
+second late. It is made straight from RDRAM, because the generic decoding took
+30 ms on an Old 3DS. Each one is logged with its time.
+
+With the picture drawn, a frame has something to show before its last list. The
+VI has to show an unfinished frame for six refreshes now before it is presented
+as it is; one late frame in 4900 was torn in two otherwise.
+--- a/src/renderer/rt64_3ds_context.cpp
++++ b/src/renderer/rt64_3ds_context.cpp
+@@ -487,6 +487,8 @@
+         // a new frame may already be drawing to the buffer it shows until then.
+         if (origin == gather_origin_) return;
+         if (frame_.color_image == 0 || origin < frame_.color_image || origin - frame_.color_image > 0x1000) return;
++        // The rest of the frame may only be late: a few refreshes without a list.
++        if (++unended_refreshes_ < 6) return;
+         gathering_ = false;
+         if (unended_++ < 8) fprintf(stderr, "rt64-3ds: frame %u shown before its last list: presented with %u draws\n", frames_, (unsigned)frame_.draws.size());
+         LightLock_Lock(&g_gpu_lock);
+@@ -497,6 +499,7 @@
+     bool gathering_ = false;        // the frame has lists and waits for more (RenderDesc::ends_frame)
+     uint32_t gather_origin_ = 0;    // the VI's origin at its first list
+     uint32_t unended_ = 0;
++    uint32_t unended_refreshes_ = 0;    // the VI has shown the unfinished frame for, since its latest list
+     // Runs on the gfx thread when the runtime quits: let the GPU finish what
+     // it was given and give citro3d's hooks and queues back before the
+     // process closes (C3D_Fini waits for the render queue).
+@@ -1188,6 +1191,7 @@
+     ReadOutcome read_here(const OSTask* task) {
+         if (pass_over(task)) return ReadOutcome::PassedOver;
+         const bool more = gathering_;       // the frame's lists before this one are in frame_
++        unended_refreshes_ = 0;
+         if (!more) {
+             frame_.clear();
+             vbo_idx_ ^= 1;
 --- a/src/renderer/rt64_3ds_dl.cpp
 +++ b/src/renderer/rt64_3ds_dl.cpp
 @@ -3189,7 +3189,67 @@
@@ -151,7 +183,37 @@ second late. Each decode is logged with its time.
      int8_t rtt = -1;        // samples the off-screen image FrameRecord::rtts[rtt] rendered on the GPU
 --- a/src/renderer/rt64_3ds_texture.cpp
 +++ b/src/renderer/rt64_3ds_texture.cpp
-@@ -134,6 +134,9 @@
+@@ -79,6 +79,29 @@
+     }
+ }
+ 
++// A picture (TexDesc::picture) straight from RDRAM into a texture, where a
++// row's texels lie in pairs: a word of RDRAM is such a pair, the other way
++// round. The generic way took 30 ms for 320x240 on an Old 3DS. The texel past
++// each edge repeats the edge's, for the filter; the rest is never sampled.
++bool picture_is_direct(const TexDesc& d) {
++    return d.picture && d.fmt == 0 && d.siz == 2 && !d.block && d.wrap_rows == 0 && d.levels <= 1 &&
++           ((d.addr | d.pitch) & 3) == 0 && (d.width & 1) == 0 && (d.addr & kRdramMask) + d.height * d.pitch <= kRdramBytes;
++}
++void picture16(uint16_t* dst, uint32_t potw, uint32_t poth, const uint8_t* rdram, const TexDesc& d) {
++    static const uint8_t kPair[4] = { 0, 4, 16, 20 };       // Morton offsets of texels 0, 2, 4, 6
++    const uint32_t pairs = d.width / 2, tiles = potw / 8;
++    for (uint32_t y = 0; y < std::min<uint32_t>(poth, d.height + 1u); y++) {
++        const uint32_t* s = (const uint32_t*)(rdram + (d.addr & kRdramMask) + std::min<uint32_t>(y, d.height - 1u) * d.pitch);
++        const uint32_t yd = poth - 1 - y;
++        uint16_t* row = dst + (size_t)(yd / 8) * tiles * 64 + (((yd & 1) << 1) | ((yd & 2) << 2) | ((yd & 4) << 3));
++        for (uint32_t i = 0; i < pairs; i++) {
++            if ((i & 7) == 0) __builtin_prefetch(s + i + 16);
++            *(uint32_t*)(row + (i / 4) * 64 + kPair[i & 3]) = (s[i] >> 16) | (s[i] << 16);
++        }
++        if (d.width < potw) row[(pairs / 4) * 64 + kPair[pairs & 3]] = (uint16_t)s[pairs - 1];
++    }
++}
++
+ void swizzle32(uint32_t* dst, const uint32_t* src, int w, int h) {
+     int tilesX = w >> 3;
+     for (int yd = 0; yd < h; yd++) {
+@@ -134,6 +157,9 @@
      uint32_t frame = 0;
      bool alloc_failed = false;      // a texture found no memory since the last end_frame
      uint32_t failures = 0;          // in all, for the log's first lines
@@ -161,7 +223,7 @@ second late. Each decode is logged with its time.
      bool said_unfit = false;        // make_vram_room logged a target VRAM can't hold
      // set_vram: copies waiting for upload_pending (the entry's key, its
      // linear texels and the VRAM block for them), and the linear copies of
-@@ -203,6 +206,7 @@
+@@ -203,6 +229,7 @@
      if (d.block) dkey = mix(dkey, (uint64_t)d.dxt | ((uint64_t)d.load_word << 32));
      if (d.wrap_rows != 0) dkey = mix(dkey, d.wrap_rows);
      if (d.smooth) dkey = mix(dkey, 0x5E77);              // decoded its own way (TexDesc::smooth)
@@ -169,7 +231,7 @@ second late. Each decode is logged with its time.
      for (uint32_t k = 1; k < levels; k++) dkey = mix(dkey, (uint64_t)mips[k - 1].addr | ((uint64_t)mips[k - 1].load_word << 32) | ((uint64_t)k << 48));
      // Asked for already in this list (begin_list): the same answer. Else
      // the free slot it will go in (none after 8 taken ones: not kept).
-@@ -222,8 +226,9 @@
+@@ -222,8 +249,9 @@
          memo->b = r;
          memo->b.fresh = false;
      };
@@ -180,7 +242,7 @@ second late. Each decode is logged with its time.
          const uint32_t row = d.addr + (2 * j + 1) * rows_read / 8 * d.pitch;
          for (uint32_t i = 0; i < 4; i++) {
              fp ^= rw(rdram_, row + (2 * i + 1) * row_bytes / 8);
-@@ -257,9 +262,12 @@
+@@ -257,8 +285,21 @@
      // alone kept a stale texture for good where every word it reads is the
      // same before and after (an Impact battle's sky of black space, decoded
      // while its tiles' memory held something else).
@@ -188,13 +250,21 @@ second late. Each decode is logged with its time.
 +    // nearly any change.
      auto band_hash = [&](uint32_t k) {
          uint32_t h = 2166136261u;
--        for (uint32_t y = k * rows_read / 8, end = (k + 1) * rows_read / 8; y < end; y++) {
-+        const uint32_t step = d.picture ? 8 : 1;
-+        for (uint32_t y = d.picture ? k : k * rows_read / 8, end = d.picture ? rows_read : (k + 1) * rows_read / 8; y < end; y += step) {
++        if (d.picture) {
++            for (uint32_t y = k; y < rows_read; y += 8) {
++                const uint32_t first = ((d.addr + y * d.pitch) & kRdramMask) & ~3u;
++                const uint32_t* w = (const uint32_t*)(rdram_ + first);
++                for (uint32_t i = 0, n = (row_bytes + 3) / 4; i < n; i++) {
++                    if ((i & 7) == 0) __builtin_prefetch(w + i + 16);
++                    h = (h ^ w[i]) * 16777619u;
++                }
++            }
++            return h;
++        }
+         for (uint32_t y = k * rows_read / 8, end = (k + 1) * rows_read / 8; y < end; y++) {
              const uint32_t first = (d.addr + y * d.pitch) & ~3u;
              const uint32_t last = (d.addr + y * d.pitch + row_bytes - 1) & ~3u;
-             for (uint32_t a = first; a <= last; a += 4) { h ^= rw(rdram_, a); h *= 16777619u; }
-@@ -272,11 +280,23 @@
+@@ -272,11 +313,23 @@
          Entry& e = it->second;
          // Re-hash every fourth frame, staggered by key, so a texture the game
          // rewrites in place is noticed within ~130 ms at a quarter of the cost.
@@ -221,7 +291,7 @@ second late. Each decode is logged with its time.
                  // Rewritten in place: retire the old texture and decode again.
                  impl_->retired[impl_->frame % 3].push_back(e.tex);
                  if (e.vram) vram_bytes_ -= e.bytes;
-@@ -296,11 +316,22 @@
+@@ -296,11 +349,22 @@
              return b;
          }
      }
@@ -244,3 +314,47 @@ second late. Each decode is logged with its time.
          keep(b);
          return b;
      }
+@@ -385,6 +449,14 @@
+             else impl_->stage16[y * stride + xt] = have16 ? p16 : ia_to_rgba5551((uint8_t)r, (uint8_t)a);
+         });
+     };
++    Entry e;
++    bool made = false;
++    const bool direct = picture_is_direct(d) && C3D_TexInitWithParams(&e.tex, nullptr, C3D_TexInitParams{ (u16)potw, (u16)poth, 0, fmt, GPU_TEX_2D, false });
++    if (direct) {
++        picture16((uint16_t*)e.tex.data, potw, poth, src, d);
++        made = true;
++    }
++    else {      // up to the padding's end
+     if (wide) impl_->stage32.assign(potw * poth, 0); else impl_->stage16.assign(potw * poth, 0);
+     decode_level(d, potw);
+     if (d.smooth && la8) {
+@@ -410,8 +482,8 @@
+         if (wide) memcpy(&impl_->stage32[y * potw], &impl_->stage32[(d.height - 1) * potw], potw * 4);
+         else memcpy(&impl_->stage16[y * potw], &impl_->stage16[(d.height - 1) * potw], potw * 2);
+     }
++    }
+ 
+-    Entry e;
+     // Short of linear memory (an Old 3DS late in a session), the texture at
+     // half the size, then a quarter, before none: a draw without one samples
+     // the white placeholder (Goemon's flat sky, a 640x240 image in 512 KB,
+@@ -419,7 +491,7 @@
+     // (uscale), so the smaller texture covers the same ground, coarser; its
+     // mipmaps go.
+     uint32_t tw = potw, th = poth, made_levels = levels;
+-    bool made = C3D_TexInitWithParams(&e.tex, nullptr, C3D_TexInitParams{ (u16)tw, (u16)th, (u8)(made_levels - 1), fmt, GPU_TEX_2D, false });
++    if (!made) made = C3D_TexInitWithParams(&e.tex, nullptr, C3D_TexInitParams{ (u16)tw, (u16)th, (u8)(made_levels - 1), fmt, GPU_TEX_2D, false });
+     for (int halving = 0; !made && halving < 2 && tw * th >= 128u * 128u; halving++) {
+         if (wide) halve_stage(impl_->stage32.data(), tw, th, mean8888);
+         else if (la8) halve_stage(impl_->stage16.data(), tw, th, mean88);
+@@ -437,7 +509,8 @@
+         if (!made) return b;
+     }
+     const uint32_t bytes = C3D_TexCalcTotalSize(e.tex.size, made_levels - 1);
+-    if (wide) swizzle32((uint32_t*)e.tex.data, impl_->stage32.data(), (int)tw, (int)th);
++    if (direct) {}
++    else if (wide) swizzle32((uint32_t*)e.tex.data, impl_->stage32.data(), (int)tw, (int)th);
+     else swizzle16((uint16_t*)e.tex.data, impl_->stage16.data(), (int)tw, (int)th);
+     // Mipmaps: each level from the game's own (TexDesc::levels; the
+     // interpreter checked each is exactly half the one before, so none

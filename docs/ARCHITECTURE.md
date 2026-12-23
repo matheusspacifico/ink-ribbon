@@ -398,6 +398,24 @@ yet, so the background is black:
   the title. No textures were refused.
 - During movies the screen keeps the last frame: they send no display lists.
 
+**With the background pictures** (build `837debd`, same settings, 212 s: title,
+demo, second movie, title):
+
+- The title screen is complete. A screenshot from the console against the PC's
+  reference picture: no channel differs by more than 40 of 255, and 410 of
+  96000 pixels by more than 8.
+- Making a picture's texture the generic way took 30 to 31 ms, 8 times in the
+  run, each time right after 430 ms or more without a frame. Comparing every
+  fourth row took 0.85 ms per frame. Both now read RDRAM directly **(verify the
+  new times)**.
+- The GPU needs 7.6 to 7.9 ms per frame and the title still has 60 frames a
+  second. 8668 KiB of linear heap and 2.9 MiB of VRAM are left; no textures were
+  refused.
+- One frame in 4900 was presented before its overlay list had come, which would
+  show it without its logo. An unfinished frame now has to be on the VI for six
+  refreshes.
+- The audio ran dry 4 times, all in the first second of sound.
+
 ## What is known about the game
 
 - Header: `NREE`, Rev 1, entry point `0x80000480`, 64 MiB cartridge.
