@@ -479,7 +479,8 @@ room (150 s, about 6270 frames):
   `G_BG_1CYC`, and `G_OBJ_LOADTXTR` (only to load the 256-colour palette
   for the next `G_BG_1CYC`). No sprites or object rectangles, in the first
   room either (counted with the microcode switch followed).
-- `G_BG_1CYC` draws 320x240 8-bit paletted pictures: text screens. The
+- `G_BG_1CYC` draws 320x240 8-bit paletted pictures: text screens and
+  the prologue's stills. They fade with the primitive colour's alpha. The
   prologue scrolls by moving the image pointer one line every 16 frames.
 - `G_BG_COPY` is used as a memory copy, with source and destination both
   described as 512 pixels wide whatever the real width:

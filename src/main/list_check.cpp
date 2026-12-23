@@ -59,8 +59,8 @@ void ListCheck::report() {
     std::lock_guard lock{ totals_mutex };
     if (!active) return;
     printf("[lists] %u frames, %u draws, at most %u draws and %u vertices in one\n", frames, draws, max_draws, max_vertices);
-    printf("[lists] S2DEX2: %u pictures drawn, %u depth images left out, %u other commands not drawn\n", totals.bg_copies, totals.depth_copies,
-           totals.s2dex_ignored);
+    printf("[lists] S2DEX2: %u pictures and %u text screens drawn, %u depth images left out, %u other commands not drawn\n",
+           totals.bg_copies, totals.bg_1cycs, totals.depth_copies, totals.s2dex_ignored);
     bool ok = frames > 0 && odd_frames == 0 && totals.unknown == 0 && totals.tex_unresolved == 0 && totals.dl_depth_overflow == 0;
     printf("[lists] %s: %u unknown commands, %u textures not found, %u calls too deep, %u frames of another shape\n", ok ? "ok" : "FAILED",
            totals.unknown, totals.tex_unresolved, totals.dl_depth_overflow, odd_frames);

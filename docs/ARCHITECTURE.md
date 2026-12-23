@@ -194,7 +194,8 @@ export must have LF line endings: on the reference machine
    the copy waits for the `G_SETCIMG` that gives its real width and becomes one
    opaque rectangle over the frame, filtered when the frame is not shown 1:1.
    A copy into the depth buffer is left out, because the PICA200 cannot write
-   depth from a texture. `G_BG_1CYC` and its palette are skipped; they come next.
+   depth from a texture. Patch 0005 draws `G_BG_1CYC` with the palette from
+   `G_OBJ_LOADTXTR`, in the one form this game uses: 8-bit, not scaled.
 3. **Pictures and depth made by the CPU.** Backgrounds, movie frames and a
    room's depth image are built in RDRAM and copied with `G_BG_COPY` every
    frame. The picture is a texture, 512x256 when padded, that is made again

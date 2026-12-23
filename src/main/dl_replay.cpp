@@ -33,8 +33,9 @@ int main(int argc, char** argv) {
         if (i >= argc) printf("%s: %zu draws, %u vertices so far\n", name, reading.frame.draws.size(), reading.frame.verts.size());
     }
     const rt64_3ds::InterpreterStats& s = reading.reader.stats();
-    printf("%dx%d, pictures %u, depth images left out %u, other S2DEX2 commands not drawn %u, unknown %u, textures not found %u\n",
-           reading.frame.frame_w, reading.frame.frame_h, s.bg_copies - before.bg_copies, s.depth_copies - before.depth_copies,
+    printf("%dx%d, pictures %u, text screens %u, depth images left out %u, other S2DEX2 commands not drawn %u, unknown %u, textures not found %u\n",
+           reading.frame.frame_w, reading.frame.frame_h, s.bg_copies - before.bg_copies, s.bg_1cycs - before.bg_1cycs,
+           s.depth_copies - before.depth_copies,
            s.s2dex_ignored - before.s2dex_ignored, s.unknown - before.unknown, s.tex_unresolved - before.tex_unresolved);
     return reading.draw(argv[1]) ? 0 : 1;
 }

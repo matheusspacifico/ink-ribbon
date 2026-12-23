@@ -104,7 +104,8 @@ yet seen on a real GPU.
         logo, menus and the demo's 3D models on black, steady and with clean
         sound (build `1525963`);
   - [x] draw `G_BG_COPY`: the whole title screen (build `837debd`);
-  - [ ] draw `G_BG_1CYC` with its palette: text screens.
+  - [ ] draw `G_BG_1CYC` with its palette: text screens. Done on the PC, not
+        yet tried on the console;
   - [ ] follow `G_MODIFYVTX` on a vertex's screen position, which rt64-3ds
         ignores: the game-over screen, black until then.
 

@@ -1,0 +1,284 @@
+Draw S2DEX2's G_BG_1CYC with its palette
+
+Resident Evil 2's text screens are 320x240 pictures of 8 bits, drawn 1:1 with a
+palette that G_OBJ_LOADTXTR loads. They are drawn with the list's own modes,
+which fade them. Other uses of the two commands are still skipped and logged.
+
+The prologue scrolls by moving the picture's address, so a new picture now drops
+those the frame has not used.
+--- a/src/renderer/rt64_3ds_dl.cpp
++++ b/src/renderer/rt64_3ds_dl.cpp
+@@ -1160,6 +1160,27 @@
+         }
+         return pal_hash[p];
+     }
++    void use_palette(TexDesc& d) {
++        // The entries this draw reads: a 4-bit texture's palette, else all
++        // 256 (the texture cache's key).
++        d.tlut_hash = palette_hash(d.siz == 0 ? (d.palette & 15) : 16);
++        // Palettes change within a frame: keep the one this draw uses.
++        if (tlut_frame_seq != tlut_seq) {
++            tlut_frame_seq = tlut_seq;
++            tlut_frame_index = (uint32_t)out->tlut.size();
++            out->tlut.insert(out->tlut.end(), tlut, tlut + 256);
++        }
++        d.tlut_index = tlut_frame_index;
++    }
++    void load_tlut(int base, uint32_t src, int count) {
++        bool changed = false;
++        for (int i = 0; i < count; i++) {
++            int idx = base + i;
++            uint16_t v = ru16(src + i * 2);
++            if (idx >= 0 && idx < 256 && tlut[idx] != v) { tlut[idx] = v; changed = true; }
++        }
++        if (changed) tlut_seq++;
++    }
+     uint32_t state_seq = 1;    // bumped by every command that changes draw state
+     // TexDescs of the current texture tile pair, recomputed only when a
+     // texture-affecting command ran (tex_seq) or the tile index changed.
+@@ -2072,19 +2093,9 @@
+         d.block = best->block;
+         d.dxt = best->dxt;
+         d.load_word = (uint16_t)(tl.tmem - best->tmem);
+-        // The entries this draw reads: a 4-bit texture's palette, else all
+-        // 256 (the texture cache's key).
+-        d.tlut_hash = (d.fmt == 2) ? palette_hash(d.siz == 0 ? (d.palette & 15) : 16) : 0;
++        d.tlut_hash = 0;
+         d.tlut_index = 0;
+-        if (d.fmt == 2) {
+-            // Palettes change within a frame: keep the one this draw uses.
+-            if (tlut_frame_seq != tlut_seq) {
+-                tlut_frame_seq = tlut_seq;
+-                tlut_frame_index = (uint32_t)out->tlut.size();
+-                out->tlut.insert(out->tlut.end(), tlut, tlut + 256);
+-            }
+-            d.tlut_index = tlut_frame_index;
+-        }
++        if (d.fmt == 2) use_palette(d);
+         d.bilerp = ((othermode_h >> 12) & 3) != 0;
+     }
+ 
+@@ -3205,15 +3216,11 @@
+         bg_copy = BgCopy{ seg(r32(bg + 16)), cimg, w * h * 2 };
+         return true;
+     }
+-    // The waiting copy as one rectangle over the frame: opaque, whatever the
+-    // depth, in the frame's own shape.
+-    void flush_bg_copy() {
+-        if (bg_copy.bytes == 0) return;
+-        const BgCopy c = bg_copy;
+-        bg_copy.bytes = 0;
+-        const uint32_t w = (uint32_t)screen_w, h = std::min<uint32_t>(c.bytes / (w * 2), (uint32_t)screen_h);
++    // A picture as one rectangle, 1:1 in the frame's pixels, with the state in
++    // force. Null: not drawn.
++    DrawRecord* picture_rect(uint32_t src, uint32_t pitch, uint8_t fmt, uint8_t siz, int x, int y, uint32_t w, uint32_t h) {
+         note_target(false);
+-        if (skim || h == 0) return;
++        if (skim || w == 0 || h == 0) return nullptr;
+         state_seq++;
+         out->draws.emplace_back();
+         DrawRecord& r = out->draws.back();
+@@ -3221,35 +3228,73 @@
+         r.first = (uint32_t)out->verts.size();
+         r.count = 6;
+         snapshot(r);
+-        r.othermode_h = 2u << 20;       // copy mode
+-        r.othermode_l = 0;
+-        r.geometry_mode = 0;
+-        r.scissor[0] = 0; r.scissor[1] = 0; r.scissor[2] = (int16_t)w; r.scissor[3] = (int16_t)h;
+         TexDesc& t = r.tex[0];
+         t.valid = true;
+         t.picture = true;
+-        t.addr = c.src;
+-        t.pitch = w * 2;
+-        t.fmt = 0; t.siz = 2;
++        t.addr = src;
++        t.pitch = pitch;
++        t.fmt = fmt; t.siz = siz;
+         t.width = (uint16_t)w; t.height = (uint16_t)h;
+         t.cms = t.cmt = 2;              // clamp
+         t.bilerp = geo.scale != 1.0f || geo.scale_x != 1.0f;
++        if (fmt == 2) {
++            t.tlut_mode = (othermode_h >> 14) & 3;
++            use_palette(t);
++        }
+         Vtx3ds* o = out->verts.append(6);
+-        if (o == nullptr) { out->draws.pop_back(); return; }
++        if (o == nullptr) { out->draws.pop_back(); return nullptr; }
+         const float xs[6] = { 0, 1, 1, 0, 1, 0 }, ys[6] = { 0, 0, 1, 0, 1, 1 };
+         for (int i = 0; i < 6; i++) {
+             o[i] = Vtx3ds{};
+-            o[i].x = o[i].u = xs[i] * (float)w;
+-            o[i].y = o[i].v = ys[i] * (float)h;
++            o[i].u = xs[i] * (float)w;
++            o[i].v = ys[i] * (float)h;
++            o[i].x = (float)x + o[i].u;
++            o[i].y = (float)y + o[i].v;
+             o[i].w = 1.0f;
+         }
+         stats->rects++;
+-        stats->bg_copies++;
+         inst_break = true;
++        return &r;
++    }
++    // G_BG_1CYC, as far as Resident Evil 2 uses it for its text screens: an
++    // image from its first texel on, not scaled, 8-bit with a palette.
++    bool bg_1cyc_command(uint32_t bg) {     // uObjScaleBg
++        const uint32_t image_w = ru16(bg + 2) >> 2, image_h = ru16(bg + 10) >> 2, w = ru16(bg + 6) >> 2, h = ru16(bg + 14) >> 2;
++        if (ru16(bg) != 0 || ru16(bg + 8) != 0 || ru16(bg + 26) != 0 || ru16(bg + 28) != 1024 || ru16(bg + 30) != 1024) return false;
++        if (w > image_w || h > image_h || r8(bg + 22) != 2 || r8(bg + 23) != 1 || ((othermode_h >> 14) & 3) < 2) return false;
++        if (offscreen_target() || cimg_is_depth_memory()) return false;
++        if (picture_rect(seg(r32(bg + 16)), image_w, 2, 1, (int16_t)ru16(bg + 4) >> 2, (int16_t)ru16(bg + 12) >> 2, w, h) != nullptr) stats->bg_1cycs++;
++        return true;
++    }
++    // G_OBJ_LOADTXTR of a palette. Its status words only save a load of what
++    // is there already, so it always loads.
++    bool obj_tlut_command(uint32_t tx) {    // uObjTxtrTLUT
++        if (r32(tx) != 0x30) return false;
++        load_tlut((int)ru16(tx + 8) - 256, seg(r32(tx + 4)), (int)ru16(tx + 10) + 1);
++        state_seq++;
++        tex_seq++;
++        return true;
++    }
++    // The waiting copy as one rectangle over the frame: opaque, whatever the
++    // depth, in the frame's own shape.
++    void flush_bg_copy() {
++        if (bg_copy.bytes == 0) return;
++        const BgCopy c = bg_copy;
++        bg_copy.bytes = 0;
++        const uint32_t w = (uint32_t)screen_w, h = std::min<uint32_t>(c.bytes / (w * 2), (uint32_t)screen_h);
++        DrawRecord* r = picture_rect(c.src, w * 2, 0, 2, 0, 0, w, h);
++        if (r == nullptr) return;
++        r->othermode_h = 2u << 20;      // copy mode
++        r->othermode_l = 0;
++        r->geometry_mode = 0;
++        r->scissor[0] = 0; r->scissor[1] = 0; r->scissor[2] = (int16_t)w; r->scissor[3] = (int16_t)h;
++        stats->bg_copies++;
+     }
+     void s2dex_command(uint32_t op, uint32_t w0, uint32_t w1) {
+         flush_bg_copy();
+         if (op == 0x0A && bg_copy_command(seg(w1))) return;
++        if (op == 0x09 && bg_1cyc_command(seg(w1))) return;
++        if (op == 0x05 && obj_tlut_command(seg(w1))) return;
+         stats->s2dex_ignored++;
+         const uint32_t bit = 1u << (op & 31);
+         if (dbg_s2dex_ & bit) return;
+@@ -3629,13 +3674,7 @@
+                     int base = (int)tl.tmem - 256;
+                     const uint32_t row_bytes = ((uint32_t)timg.width << timg.siz) >> 1;
+                     uint32_t src = timg.addr + ((((uint32_t)tl.uls >> 2) << timg.siz) >> 1) + row_bytes * ((uint32_t)tl.ult >> 2);
+-                    bool changed = false;
+-                    for (int i = 0; i < count; i++) {
+-                        int idx = base + i;
+-                        uint16_t v = ru16(src + i * 2);
+-                        if (idx >= 0 && idx < 256 && tlut[idx] != v) { tlut[idx] = v; changed = true; }
+-                    }
+-                    if (changed) tlut_seq++;
++                    load_tlut(base, src, count);
+                     break;
+                 }
+                 case G_SETTILESIZE: {
+--- a/src/renderer/rt64_3ds_dl.h
++++ b/src/renderer/rt64_3ds_dl.h
+@@ -17,6 +17,7 @@
+     uint32_t s2dex_ignored = 0;    // S2DEX2 commands that are not drawn, but for
+     uint32_t depth_copies = 0;     // ... G_BG_COPYs into the depth buffer
+     uint32_t bg_copies = 0;        // G_BG_COPYs drawn
++    uint32_t bg_1cycs = 0;         // G_BG_1CYCs drawn
+     uint32_t dl_depth_overflow = 0;
+     uint32_t tex_unresolved = 0;   // draws that wanted a texture no load covered
+     uint32_t snapshots = 0;        // frames that copied the screen
+--- a/src/renderer/rt64_3ds_texture.cpp
++++ b/src/renderer/rt64_3ds_texture.cpp
+@@ -38,6 +38,7 @@
+     uint32_t bands[8] = {};
+     uint8_t next_band = 0;
+     bool vram = false;          // tex.data is in VRAM
++    bool picture = false;       // TexDesc::picture
+     bool vram_pending = false;  // a copy to VRAM waits for upload_pending
+     uint32_t refused_window = 0;    // take_vram_refused's window it was last counted in
+ };
+@@ -84,16 +85,29 @@
+ // round. The generic way took 30 ms for 320x240 on an Old 3DS. The texel past
+ // each edge repeats the edge's, for the filter; the rest is never sampled.
+ bool picture_is_direct(const TexDesc& d) {
+-    return d.picture && d.fmt == 0 && d.siz == 2 && !d.block && d.wrap_rows == 0 && d.levels <= 1 &&
++    const bool rgba16 = d.fmt == 0 && d.siz == 2, ci8 = d.fmt == 2 && d.siz == 1 && d.tlut_mode == 2 && (d.width & 3) == 0;
++    return d.picture && (rgba16 || ci8) && !d.block && d.wrap_rows == 0 && d.levels <= 1 &&
+            ((d.addr | d.pitch) & 3) == 0 && (d.width & 1) == 0 && (d.addr & kRdramMask) + d.height * d.pitch <= kRdramBytes;
+ }
+-void picture16(uint16_t* dst, uint32_t potw, uint32_t poth, const uint8_t* rdram, const TexDesc& d) {
++// An 8-bit one goes through its palette (pal), four texels a word.
++void picture16(uint16_t* dst, uint32_t potw, uint32_t poth, const uint8_t* rdram, const TexDesc& d, const uint16_t* pal) {
+     static const uint8_t kPair[4] = { 0, 4, 16, 20 };       // Morton offsets of texels 0, 2, 4, 6
+     const uint32_t pairs = d.width / 2, tiles = potw / 8;
+     for (uint32_t y = 0; y < std::min<uint32_t>(poth, d.height + 1u); y++) {
+         const uint32_t* s = (const uint32_t*)(rdram + (d.addr & kRdramMask) + std::min<uint32_t>(y, d.height - 1u) * d.pitch);
+         const uint32_t yd = poth - 1 - y;
+         uint16_t* row = dst + (size_t)(yd / 8) * tiles * 64 + (((yd & 1) << 1) | ((yd & 2) << 2) | ((yd & 4) << 3));
++        if (d.siz == 1) {
++            for (uint32_t i = 0; i < pairs; i += 2) {
++                if ((i & 15) == 0) __builtin_prefetch(s + i / 2 + 16);
++                const uint32_t v = s[i / 2];
++                uint32_t* o = (uint32_t*)(row + (i / 4) * 64 + kPair[i & 3]);       // kPair[i + 1] is 4 texels on
++                o[0] = pal[v >> 24] | ((uint32_t)pal[(v >> 16) & 0xFF] << 16);
++                o[2] = pal[(v >> 8) & 0xFF] | ((uint32_t)pal[v & 0xFF] << 16);
++            }
++            if (d.width < potw) row[(pairs / 4) * 64 + kPair[pairs & 3]] = pal[s[pairs / 2 - 1] & 0xFF];
++            continue;
++        }
+         for (uint32_t i = 0; i < pairs; i++) {
+             if ((i & 7) == 0) __builtin_prefetch(s + i + 16);
+             *(uint32_t*)(row + (i / 4) * 64 + kPair[i & 3]) = (s[i] >> 16) | (s[i] << 16);
+@@ -430,6 +444,20 @@
+     return n;
+ }
+ 
++// A new picture has come: those this frame has not used go. A text that
++// scrolls by moving its address would leave one per line.
++void TextureCache::drop_pictures() {
++    for (auto it = impl_->map.begin(); it != impl_->map.end();) {
++        Entry& e = it->second;
++        if (!e.picture || e.last_frame == impl_->frame) { ++it; continue; }
++        impl_->retired[impl_->frame % 3].push_back(e.tex);
++        if (e.vram) vram_bytes_ -= e.bytes;
++        bytes_ -= e.bytes;
++        live_--;
++        it = impl_->map.erase(it);
++    }
++}
++
+ BoundTex TextureCache::decode_into(uint64_t key, uint32_t h, const uint32_t* bands, const uint8_t* src, const TexDesc& d, const uint16_t* tlut,
+                                    const TexDesc* mips, uint32_t levels, uint32_t rdram_addr) {
+     BoundTex b;
+@@ -451,9 +479,10 @@
+     };
+     Entry e;
+     bool made = false;
+-    const bool direct = picture_is_direct(d) && C3D_TexInitWithParams(&e.tex, nullptr, C3D_TexInitParams{ (u16)potw, (u16)poth, 0, fmt, GPU_TEX_2D, false });
++    if (d.picture) drop_pictures();
++    const bool direct = picture_is_direct(d) && (d.fmt != 2 || tlut != nullptr) && C3D_TexInitWithParams(&e.tex, nullptr, C3D_TexInitParams{ (u16)potw, (u16)poth, 0, fmt, GPU_TEX_2D, false });
+     if (direct) {
+-        picture16((uint16_t*)e.tex.data, potw, poth, src, d);
++        picture16((uint16_t*)e.tex.data, potw, poth, src, d, tlut);
+         made = true;
+     }
+     else {      // up to the padding's end
+@@ -527,6 +556,7 @@
+     svcFlushProcessDataCache(CUR_PROCESS_HANDLE, (u32)e.tex.data, bytes);
+     e.potw = potw; e.poth = poth; e.bytes = bytes; e.last_frame = impl_->frame; e.checked_frame = impl_->frame; e.content = h;
+     memcpy(e.bands, bands, sizeof(e.bands));
++    e.picture = d.picture;
+     auto ins = impl_->map.emplace(key, e);
+     if (ins.second) {
+         uploads_++;
+--- a/src/renderer/rt64_3ds_texture.h
++++ b/src/renderer/rt64_3ds_texture.h
+@@ -103,6 +103,7 @@
+     void to_vram(uint64_t key, struct Entry& e);
+     void refused(struct Entry& e);
+     void sweep_vram();
++    void drop_pictures();
+     // Decodes `d` (its texels read from `src`, laid out as RDRAM) into a new
+     // entry under `key`, with its content and band hashes (8).
+     BoundTex decode_into(uint64_t key, uint32_t content, const uint32_t* bands, const uint8_t* src, const TexDesc& d, const uint16_t* tlut,
