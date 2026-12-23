@@ -190,18 +190,22 @@ export must have LF line endings: on the reference machine
    interpreter has no `G_BG_*` or `G_OBJ_*` command and ignored `G_LOAD_UCODE`,
    while this game switches microcode inside a list every frame. Three S2DEX2
    commands are enough for everything seen so far. Patch 0003 follows the
-   microcode, by the name in its data segment, and skips S2DEX2's own
-   commands; drawing them comes next. A `G_BG_COPY` into the depth buffer must
-   not become a rectangle: the interpreter only drops fills there and would
-   draw it on the screen.
+   microcode, by the name in its data segment. Patch 0004 draws `G_BG_COPY`:
+   the copy waits for the `G_SETCIMG` that gives its real width and becomes one
+   opaque rectangle over the frame, filtered when the frame is not shown 1:1.
+   A copy into the depth buffer is left out, because the PICA200 cannot write
+   depth from a texture. `G_BG_1CYC` and its palette are skipped; they come next.
 3. **Pictures and depth made by the CPU.** Backgrounds, movie frames and a
    room's depth image are built in RDRAM and copied with `G_BG_COPY` every
-   frame. The picture is a texture upload when it changes. The depth image
-   is harder: the PICA200 cannot write depth from a texture, so it has to be
-   converted on the CPU and copied into the depth buffer. The title screen
-   does not need it. In rooms it changes only with the picture, that is with
-   the camera angle **(verify)**, so the conversion need not be per
-   frame, but the copy into VRAM is.
+   frame. The picture is a texture, 512x256 when padded, that is made again
+   when it changes. The texture cache's own checks look at 16 words per frame
+   and at an eighth of the rows every fourth frame, so a dark picture could
+   stay stale for a second. For pictures patch 0004 compares every fourth row in
+   every frame, all of them within four frames, and keeps only the newest.
+   The depth image is harder: it has to be converted on the CPU and copied into
+   the depth buffer. The title screen does not need it. In rooms it changes only
+   with the picture, that is with the camera angle **(verify)**, so the
+   conversion need not be per frame, but the copy into VRAM is.
 4. **ROM.** 64 MiB, so always streamed (`RomPlace::Stream`), also on a New
    3DS for now. Tooie3D holds its 32 MiB in memory when it can.
 5. **RDRAM model.** The game gets 4 MiB. Tooie3D models 12 MiB (8 for the

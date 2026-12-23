@@ -13,19 +13,28 @@ int main(int argc, char** argv) {
     }
     std::vector<uint8_t> rdram(16 << 20);
     ListFrame reading(rdram.data());
-    for (int i = 2; i < argc; i++) {
+    // Twice: the first time for the state a frame starts with, such as the depth
+    // buffer's address, which only the overlay list gives.
+    rt64_3ds::InterpreterStats before;
+    for (int i = 2; i < 2 * argc - 2; i++) {
+        const char* name = argv[i < argc ? i : i - argc + 2];
+        if (i == argc) {
+            before = reading.reader.stats();
+            reading.complete = true;
+        }
         OSTask task;
-        FILE* f = fopen(argv[i], "rb");
+        FILE* f = fopen(name, "rb");
         if (f == nullptr || fread(&task, sizeof(task), 1, f) != 1 || fread(rdram.data(), rdram.size(), 1, f) != 1) {
-            fprintf(stderr, "cannot read %s\n", argv[i]);
+            fprintf(stderr, "cannot read %s\n", name);
             return 1;
         }
         fclose(f);
         reading.add(&task);
-        printf("%s: %zu draws, %u vertices so far\n", argv[i], reading.frame.draws.size(), reading.frame.verts.size());
+        if (i >= argc) printf("%s: %zu draws, %u vertices so far\n", name, reading.frame.draws.size(), reading.frame.verts.size());
     }
     const rt64_3ds::InterpreterStats& s = reading.reader.stats();
-    printf("%dx%d, S2DEX2 commands not drawn %u, unknown %u, textures not found %u\n", reading.frame.frame_w, reading.frame.frame_h,
-           s.s2dex_ignored, s.unknown, s.tex_unresolved);
+    printf("%dx%d, pictures %u, depth images left out %u, other S2DEX2 commands not drawn %u, unknown %u, textures not found %u\n",
+           reading.frame.frame_w, reading.frame.frame_h, s.bg_copies - before.bg_copies, s.depth_copies - before.depth_copies,
+           s.s2dex_ignored - before.s2dex_ignored, s.unknown - before.unknown, s.tex_unresolved - before.tex_unresolved);
     return reading.draw(argv[1]) ? 0 : 1;
 }

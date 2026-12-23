@@ -499,6 +499,9 @@ room (150 s, about 6270 frames):
   rooms use 328. The copies are 512x138 in rooms and 512x150 elsewhere.
 - The picture changed 27 times in those 220 s. In rooms the depth image changes
   together with it.
+- The game-over screen is an overlay of 256 textured quads over a black fill,
+  placed with `G_MODIFYVTX` on the vertices' screen position (field 0x18). Found
+  in a capture at 110 s of a new game without further input.
 - The title's overlay has pieces of the logo and of a text beside the frame, at
   x = 320 and more. The scissor hides them.
 

@@ -1,0 +1,246 @@
+Draw S2DEX2's G_BG_COPY
+
+Resident Evil 2 draws its backgrounds with G_BG_COPY, as a memory copy: source
+and destination are both said to be 512 pixels wide, and the G_SETCIMG to the
+same address after it gives the real width. The copy waits for that and becomes
+one opaque rectangle over the frame. A copy into the depth buffer is left out:
+the PICA200 cannot write depth from a texture.
+
+The picture is a texture of its own kind (TexDesc::picture). It is replaced when
+it changes, not kept beside the new one, and every fourth row is compared in
+every frame: the cache's usual checks would show a dark picture's change up to a
+second late. Each decode is logged with its time.
+--- a/src/renderer/rt64_3ds_dl.cpp
++++ b/src/renderer/rt64_3ds_dl.cpp
+@@ -3189,7 +3189,67 @@
+     // the RDP's) are the same.
+     static bool s2dex_only(uint32_t op) { return (op >= 0x01 && op <= 0x0B) || op == 0xDA || op == 0xDC; }
+     uint32_t dbg_s2dex_ = 0;            // opcodes already logged as not drawn (bits)
++    // G_BG_COPY as a memory copy: a whole RGBA16 image, as wide as the colour
++    // image says. Resident Evil 2 says 512 for both and gives the picture's
++    // real width with the G_SETCIMG to the same address after it, so the copy
++    // waits for that, or for whatever draws or ends the list first.
++    struct BgCopy { uint32_t src = 0, dst = 0, bytes = 0; } bg_copy;    // bytes 0: none waits
++    bool bg_copy_command(uint32_t bg) {     // uObjBg
++        const uint32_t w = ru16(bg + 2) >> 2, h = ru16(bg + 10) >> 2;   // imageW, imageH (10.2)
++        const bool whole = ru16(bg) == 0 && ru16(bg + 4) == 0 && ru16(bg + 8) == 0 && ru16(bg + 12) == 0 &&     // imageX, frameX, imageY, frameY
++                           (ru16(bg + 6) >> 2) == w && (ru16(bg + 14) >> 2) == h && ru16(bg + 26) == 0;         // frameW, frameH, imageFlip
++        if (!whole || w != cimg_width || h == 0 || r8(bg + 22) != 0 || r8(bg + 23) != 2) return false;          // imageFmt, imageSiz
++        // Depth cannot be written from a texture: not a rectangle on the screen.
++        if (cimg_is_depth_memory()) { stats->depth_copies++; return true; }
++        if (offscreen_target()) return false;
++        bg_copy = BgCopy{ seg(r32(bg + 16)), cimg, w * h * 2 };
++        return true;
++    }
++    // The waiting copy as one rectangle over the frame: opaque, whatever the
++    // depth, in the frame's own shape.
++    void flush_bg_copy() {
++        if (bg_copy.bytes == 0) return;
++        const BgCopy c = bg_copy;
++        bg_copy.bytes = 0;
++        const uint32_t w = (uint32_t)screen_w, h = std::min<uint32_t>(c.bytes / (w * 2), (uint32_t)screen_h);
++        note_target(false);
++        if (skim || h == 0) return;
++        state_seq++;
++        out->draws.emplace_back();
++        DrawRecord& r = out->draws.back();
++        r.kind = DrawRecord::TexRect;
++        r.first = (uint32_t)out->verts.size();
++        r.count = 6;
++        snapshot(r);
++        r.othermode_h = 2u << 20;       // copy mode
++        r.othermode_l = 0;
++        r.geometry_mode = 0;
++        r.scissor[0] = 0; r.scissor[1] = 0; r.scissor[2] = (int16_t)w; r.scissor[3] = (int16_t)h;
++        TexDesc& t = r.tex[0];
++        t.valid = true;
++        t.picture = true;
++        t.addr = c.src;
++        t.pitch = w * 2;
++        t.fmt = 0; t.siz = 2;
++        t.width = (uint16_t)w; t.height = (uint16_t)h;
++        t.cms = t.cmt = 2;              // clamp
++        t.bilerp = geo.scale != 1.0f || geo.scale_x != 1.0f;
++        Vtx3ds* o = out->verts.append(6);
++        if (o == nullptr) { out->draws.pop_back(); return; }
++        const float xs[6] = { 0, 1, 1, 0, 1, 0 }, ys[6] = { 0, 0, 1, 0, 1, 1 };
++        for (int i = 0; i < 6; i++) {
++            o[i] = Vtx3ds{};
++            o[i].x = o[i].u = xs[i] * (float)w;
++            o[i].y = o[i].v = ys[i] * (float)h;
++            o[i].w = 1.0f;
++        }
++        stats->rects++;
++        stats->bg_copies++;
++        inst_break = true;
++    }
+     void s2dex_command(uint32_t op, uint32_t w0, uint32_t w1) {
++        flush_bg_copy();
++        if (op == 0x0A && bg_copy_command(seg(w1))) return;
+         stats->s2dex_ignored++;
+         const uint32_t bit = 1u << (op & 31);
+         if (dbg_s2dex_ & bit) return;
+@@ -3423,6 +3483,7 @@
+                     break;
+                 case G_DMA_IO: break;
+                 case G_LOAD_UCODE:
++                    flush_bg_copy();
+                     // gSPLoadUcode: G_RDPHALF_1 holds the data segment.
+                     s2dex = ucode_is_s2dex(rdphalf1);
+                     break;
+@@ -3515,6 +3576,7 @@
+                 case G_SETOTHERMODE_H: set_othermode(false, w0, w1); break;
+                 case G_RDPSETOTHERMODE: othermode_h = w0 & 0xFFFFFF; othermode_l = w1; break;
+                 case G_TEXRECT: case G_TEXRECTFLIP: {
++                    flush_bg_copy();
+                     uint32_t h1 = r32(next + 4), h2 = r32(next + 12);
+                     next += 16;
+                     float lrx = ((w0 >> 12) & 0xFFF) / 4.0f, lry = (w0 & 0xFFF) / 4.0f;
+@@ -3641,6 +3703,7 @@
+                     break;
+                 }
+                 case G_FILLRECT: {
++                    flush_bg_copy();
+                     float lrx = ((w0 >> 12) & 0xFFF) / 4.0f, lry = (w0 & 0xFFF) / 4.0f;
+                     float ulx = ((w1 >> 12) & 0xFFF) / 4.0f, uly = (w1 & 0xFFF) / 4.0f;
+                     emit_rect(ulx, uly, lrx, lry, false, 0, 0, 0, 0, 0, false);
+@@ -3668,8 +3731,10 @@
+                 case G_SETCIMG:
+                     flush_rect_slices();      // a new framebuffer pair
+                     inst_break = true;
++                    if (seg(w1) != bg_copy.dst) flush_bg_copy();
+                     cimg = seg(w1); cimg_width = (w0 & 0xFFF) + 1;
+                     if (image_size_count != 0) switch_frame_size(cimg_width);
++                    flush_bg_copy();          // at the size that came with it
+                     cur_rtt = rtt_for_cimg(cimg, cimg_width, (w0 >> 19) & 3);
+                     if (cur_rtt >= 0) out->rtts[cur_rtt] = rtt_images[cur_rtt];
+                     // Back to the screen after drawing into a copy: what was
+@@ -3894,6 +3959,7 @@
+     // A whole frame drawn into the screen alone (Interpreter::last_list_plain).
+     bool list_plain = false;
+     void end_list(bool fullsync) {
++        flush_bg_copy();
+         list_plain = fullsync && plain && cur_rtt < 0 && (plain_cimg == 0 || plain_cimg == cimg) &&
+                      !cimg_is_depth_memory() && cimg < 0x800000 && is_presented_fb(cimg);
+     }
+--- a/src/renderer/rt64_3ds_dl.h
++++ b/src/renderer/rt64_3ds_dl.h
+@@ -14,7 +14,9 @@
+ 
+ struct InterpreterStats {
+     uint32_t commands = 0, tris = 0, rects = 0, unknown = 0, ex_unknown = 0;
+-    uint32_t s2dex_ignored = 0;    // S2DEX2 commands that are not drawn
++    uint32_t s2dex_ignored = 0;    // S2DEX2 commands that are not drawn, but for
++    uint32_t depth_copies = 0;     // ... G_BG_COPYs into the depth buffer
++    uint32_t bg_copies = 0;        // G_BG_COPYs drawn
+     uint32_t dl_depth_overflow = 0;
+     uint32_t tex_unresolved = 0;   // draws that wanted a texture no load covered
+     uint32_t snapshots = 0;        // frames that copied the screen
+--- a/src/renderer/rt64_3ds_record.h
++++ b/src/renderer/rt64_3ds_record.h
+@@ -81,6 +81,10 @@
+     // its transparent texels take the letters' intensity, so that filtering
+     // fades the alpha alone and leaves no dark rim.
+     bool smooth = false;
++    // A whole picture the CPU made, drawn every frame (S2DEX2's backgrounds).
++    // The texture cache keeps one texture for its place in RDRAM and looks
++    // for changes in every fourth row of it, each frame.
++    bool picture = false;
+     bool snapshot = false;  // samples the stored copy of a previous frame instead of RDRAM
+     uint8_t snap_slot = 0;  // ... which of the kMaxSnapshots copies (the storage buffer it reads)
+     int8_t rtt = -1;        // samples the off-screen image FrameRecord::rtts[rtt] rendered on the GPU
+--- a/src/renderer/rt64_3ds_texture.cpp
++++ b/src/renderer/rt64_3ds_texture.cpp
+@@ -134,6 +134,9 @@
+     uint32_t frame = 0;
+     bool alloc_failed = false;      // a texture found no memory since the last end_frame
+     uint32_t failures = 0;          // in all, for the log's first lines
++    // TexDesc::picture: the checks since the last decode, for its log line.
++    uint64_t picture_check_ticks = 0;
++    uint32_t picture_checks = 0, picture_decodes = 0;
+     bool said_unfit = false;        // make_vram_room logged a target VRAM can't hold
+     // set_vram: copies waiting for upload_pending (the entry's key, its
+     // linear texels and the VRAM block for them), and the linear copies of
+@@ -203,6 +206,7 @@
+     if (d.block) dkey = mix(dkey, (uint64_t)d.dxt | ((uint64_t)d.load_word << 32));
+     if (d.wrap_rows != 0) dkey = mix(dkey, d.wrap_rows);
+     if (d.smooth) dkey = mix(dkey, 0x5E77);              // decoded its own way (TexDesc::smooth)
++    if (d.picture) dkey = mix(dkey, 0xB6);               // its bands are other rows
+     for (uint32_t k = 1; k < levels; k++) dkey = mix(dkey, (uint64_t)mips[k - 1].addr | ((uint64_t)mips[k - 1].load_word << 32) | ((uint64_t)k << 48));
+     // Asked for already in this list (begin_list): the same answer. Else
+     // the free slot it will go in (none after 8 taken ones: not kept).
+@@ -222,8 +226,9 @@
+         memo->b = r;
+         memo->b.fresh = false;
+     };
++    // A picture's is left out: a changed one replaces the one before.
+     uint32_t fp = 2166136261u;
+-    for (uint32_t j = 0; j < 4; j++) {
++    for (uint32_t j = 0; j < 4 && !d.picture; j++) {
+         const uint32_t row = d.addr + (2 * j + 1) * rows_read / 8 * d.pitch;
+         for (uint32_t i = 0; i < 4; i++) {
+             fp ^= rw(rdram_, row + (2 * i + 1) * row_bytes / 8);
+@@ -257,9 +262,12 @@
+     // alone kept a stale texture for good where every word it reads is the
+     // same before and after (an Impact battle's sky of black space, decoded
+     // while its tiles' memory held something else).
++    // A picture's band is every eighth row instead, so that two of them see
++    // nearly any change.
+     auto band_hash = [&](uint32_t k) {
+         uint32_t h = 2166136261u;
+-        for (uint32_t y = k * rows_read / 8, end = (k + 1) * rows_read / 8; y < end; y++) {
++        const uint32_t step = d.picture ? 8 : 1;
++        for (uint32_t y = d.picture ? k : k * rows_read / 8, end = d.picture ? rows_read : (k + 1) * rows_read / 8; y < end; y += step) {
+             const uint32_t first = (d.addr + y * d.pitch) & ~3u;
+             const uint32_t last = (d.addr + y * d.pitch + row_bytes - 1) & ~3u;
+             for (uint32_t a = first; a <= last; a += 4) { h ^= rw(rdram_, a); h *= 16777619u; }
+@@ -272,11 +280,23 @@
+         Entry& e = it->second;
+         // Re-hash every fourth frame, staggered by key, so a texture the game
+         // rewrites in place is noticed within ~130 ms at a quarter of the cost.
+-        if (e.checked_frame != impl_->frame && ((impl_->frame + (uint32_t)(key >> 12)) & 3) == 0) {
++        // A picture: every fourth row in every frame, all of them in four.
++        if (e.checked_frame != impl_->frame && (d.picture || ((impl_->frame + (uint32_t)(key >> 12)) & 3) == 0)) {
+             e.checked_frame = impl_->frame;
+             const uint32_t band = e.next_band;
+-            e.next_band = (uint8_t)((band + 1) & 7);
+-            if (content_hash() != e.content || band_hash(band) != e.bands[band]) {
++            bool changed;
++            if (d.picture) {
++                const u64 t0 = svcGetSystemTick();
++                e.next_band = (uint8_t)((band + 1) & 3);
++                changed = band_hash(band) != e.bands[band] || band_hash(band + 4) != e.bands[band + 4];
++                impl_->picture_check_ticks += svcGetSystemTick() - t0;
++                impl_->picture_checks++;
++            }
++            else {
++                e.next_band = (uint8_t)((band + 1) & 7);
++                changed = content_hash() != e.content || band_hash(band) != e.bands[band];
++            }
++            if (changed) {
+                 // Rewritten in place: retire the old texture and decode again.
+                 impl_->retired[impl_->frame % 3].push_back(e.tex);
+                 if (e.vram) vram_bytes_ -= e.bytes;
+@@ -296,11 +316,22 @@
+             return b;
+         }
+     }
++    const u64 decode_start = svcGetSystemTick();
+     const uint32_t h = content_hash();
+     uint32_t bands[8];
+     for (uint32_t k = 0; k < 8; k++) bands[k] = band_hash(k);
+     if (!defer_) {
+         b = decode_into(key, h, bands, rdram_, d, tlut, mips, levels, d.addr);
++        if (d.picture) {
++            const float ms = 1000.0f / (float)SYSCLOCK_ARM11;
++            if (++impl_->picture_decodes <= 200)
++                fprintf(stderr, "rt64-3ds: picture %u: %06x, %ux%u, decoded in %.1f ms at frame %u; %u checks before it, %.2f ms each\n",
++                        (unsigned)impl_->picture_decodes, (unsigned)d.addr, (unsigned)d.width, (unsigned)d.height,
++                        (float)(svcGetSystemTick() - decode_start) * ms, (unsigned)impl_->frame, (unsigned)impl_->picture_checks,
++                        impl_->picture_checks ? (float)impl_->picture_check_ticks * ms / (float)impl_->picture_checks : 0.0f);
++            impl_->picture_check_ticks = 0;
++            impl_->picture_checks = 0;
++        }
+         keep(b);
+         return b;
+     }
