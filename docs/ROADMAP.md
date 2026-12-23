@@ -104,10 +104,13 @@ yet seen on a real GPU.
         logo, menus and the demo's 3D models on black, steady and with clean
         sound (build `1525963`);
   - [x] draw `G_BG_COPY`: the whole title screen (build `837debd`);
-  - [ ] draw `G_BG_1CYC` with its palette: text screens. Done on the PC, not
-        yet tried on the console;
+  - [x] draw `G_BG_1CYC` with its palette: text screens (build `e3536f6`; the
+        scrolling text is not seen on the console yet);
   - [ ] follow `G_MODIFYVTX` on a vertex's screen position, which rt64-3ds
-        ignores: the game-over screen, black until then.
+        ignores: the game-over screen, black until then;
+  - [ ] show movies: they send no display lists;
+  - [ ] rooms: read the lists faster (35 ms per frame, needs well under 33);
+  - [ ] rooms: the depth image, so that scenery hides characters.
 
 Exit test: title screen on the real Old 3DS. **Passed** with build `837debd`.
 

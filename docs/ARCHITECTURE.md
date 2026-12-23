@@ -380,8 +380,8 @@ yet, so the background is black:
 | | Title | Demo, with 3D models |
 | --- | --- | --- |
 | Draws, vertices per frame | 23, 138 | 25 to 27, up to 1848 |
-| Reading the lists | 0.3 to 0.4 ms | up to 2.7 ms |
-| Replay for the GPU | 0.5 ms | up to 1.2 ms |
+| Reading, per list (four a frame) | 0.3 to 0.4 ms | up to 2.7 ms |
+| Replay for the GPU, per list | 0.5 ms | up to 1.2 ms |
 | GPU | 7.5 ms | 7.3 to 7.8 ms |
 | Frames a second | 60 | 30, the game's own rate |
 
@@ -407,8 +407,8 @@ demo, second movie, title):
   96000 pixels by more than 8.
 - Making a picture's texture the generic way took 30 to 31 ms, 8 times in the
   run, each time right after 430 ms or more without a frame. Comparing every
-  fourth row took 0.85 ms per frame. Both now read RDRAM directly **(verify the
-  new times)**.
+  fourth row took 0.85 ms per frame. Both now read RDRAM directly; the new times are
+  below.
 - The GPU needs 7.6 to 7.9 ms per frame and the title still has 60 frames a
   second. 8668 KiB of linear heap and 2.9 MiB of VRAM are left; no textures were
   refused.
@@ -416,6 +416,35 @@ demo, second movie, title):
   show it without its logo. An unfinished frame now has to be on the VI for six
   refreshes.
 - The audio ran dry 4 times, all in the first second of sound.
+
+**The first room of a new game** (build `e3536f6`, same settings, 226 s: title,
+Claire's game, prologue still, first movie skipped, then played for about 50 s):
+
+| Per frame, four lists | Title | First room |
+| --- | --- | --- |
+| Draws, vertices | 24, 144 | 106 to 181, 3300 to 4300 |
+| Reading the lists | 2 ms | 21 to 35 ms |
+| Replay for the GPU | 2 ms | 5 to 9 ms |
+| GPU | 7.7 ms | 7.6 to 8.4 ms |
+| Core 1 idle | 73% | 29 to 38% |
+| Frames a second | 60 | mostly 15; the game's own rate is 30 |
+
+- The log's "interp" and "replay" are averages per list, not per frame. The table
+  has them times four.
+- **Rooms are slow because of the CPU, not the GPU.** Reading the lists alone takes
+  about the 33 ms that a frame at 30 a second has. The game's threads need
+  some 40 ms of core 1 per frame as well (threads 3 and 4: 30% and 20%), and a
+  third of core 1 is idle, most likely waiting for the renderer **(verify)**.
+  Which part of the reading costs that much is not known yet; `dbg_profile=1`
+  in `settings.ini` splits it.
+- By eye and ear (project owner): playable but slow, the inventory is smoother;
+  walking, camera changes, shooting and the inventory work, no flicker, no late
+  backgrounds, clean sound. Characters stand in front of all scenery, as
+  expected without the depth image.
+- A picture's texture takes 5.4 to 6.6 ms instead of 30, and looking for changes
+  0.36 to 0.72 ms per frame.
+- Movies still show nothing, or the last frame, and Claire's first one runs too
+  slowly to watch.
 
 ## What is known about the game
 
